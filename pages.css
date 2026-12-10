@@ -116,6 +116,10 @@
   align-items: center;
 }
 
+.story-grid > * {
+  min-width: 0;
+}
+
 .story-content h2 {
   font-size: 2.15rem;
   font-weight: 700;
@@ -138,9 +142,12 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  min-width: 0;
 }
 
 .story-visual img {
+  width: 100%;
+  max-width: 520px;
   max-height: 330px;
   object-fit: contain;
 }
@@ -273,6 +280,22 @@
 .catalog-img-wrap img {
   max-height: 100%;
   object-fit: contain;
+}
+
+.catalog-card[data-category="iphone-17"] .catalog-img-wrap img[src$=".webp"],
+.detail-main-image img[src*="iphone-17-"]:not([src*="iphone-17-pro-"])[src$=".webp"] {
+  mix-blend-mode: multiply;
+}
+
+.catalog-card[data-category="iphone-18-pro"] .catalog-img-wrap img {
+  width: 220px;
+  height: 220px;
+  object-fit: contain;
+}
+
+.catalog-card .btn-primary:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
 }
 
 .catalog-info h3 {
@@ -432,20 +455,69 @@
   overflow: hidden;
 }
 
+.detail-gallery {
+  min-width: 0;
+}
+
 .detail-main-image img {
   width: 100%;
   height: 100%;
   object-fit: contain;
 }
 
+.detail-main-image:has(> img[src$="iphone-17-pro-figma-3.png"]),
+.detail-thumb:has(> img[src$="iphone-17-pro-figma-3.png"]) {
+  background: #cd7941;
+}
+
+.detail-main-image:has(> img[src$="iphone-17-pro-figma-4.png"]),
+.detail-thumb:has(> img[src$="iphone-17-pro-figma-4.png"]) {
+  background: #0e0e0e;
+}
+
+.detail-main-image--product img {
+  object-fit: contain;
+}
+
+.detail-stock-bar--coming-soon {
+  justify-content: center;
+  background: #fff3e8;
+}
+
+.detail-stock-bar--coming-soon .detail-stock-pill {
+  color: #b75b15;
+  background: #ffe5cf;
+}
+
 .detail-thumbnails {
-  display: grid;
-  grid-template-columns: repeat(4, 111px);
+  display: flex;
   gap: 11px;
+  min-width: 0;
   margin-top: 25px;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding-bottom: 6px;
+  scroll-snap-type: x proximity;
+  scrollbar-color: #bdbdc2 transparent;
+  scrollbar-width: thin;
+  width: 100%;
+  -webkit-overflow-scrolling: touch;
+}
+
+.detail-thumbnails:focus-visible {
+  outline: 2px solid #e5701e;
+  outline-offset: 3px;
+}
+
+.detail-thumbnails[hidden],
+.detail-qty-control[hidden],
+.detail-buy[hidden] {
+  display: none;
 }
 
 .detail-thumb {
+  flex: 0 0 111px;
   width: 111px;
   height: 111px;
   border: 1px solid transparent;
@@ -454,6 +526,7 @@
   padding: 8px;
   cursor: pointer;
   overflow: hidden;
+  scroll-snap-align: start;
 }
 
 .detail-thumb.active {
@@ -464,6 +537,39 @@
   width: 100%;
   height: 100%;
   object-fit: contain;
+}
+
+.detail-image-credit,
+.asset-credit {
+  color: #6e6e73;
+  font-size: 0.72rem;
+  line-height: 1.5;
+}
+
+.detail-image-credit {
+  margin: 10px 0 0;
+}
+
+.detail-image-credit summary,
+.asset-credit summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.detail-image-credit p,
+.asset-credit p {
+  margin: 6px 0 0;
+}
+
+.asset-credit {
+  margin: 1rem 0 0;
+}
+
+.detail-image-credit a,
+.asset-credit a {
+  color: #b75b15;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .detail-product-info {
@@ -528,8 +634,13 @@
 
 .color-black { background: #0f0f0f; }
 .color-pink { background: #efb2c1; }
+.color-orange { background: #d96b27; }
 .color-green { background: #a8b99d; }
 .color-blue { background: #d5d8e8; }
+.color-burgundy { background: #713d4d; }
+.color-glacier { background: #b9c9dd; }
+.color-silver { background: #e7e7e7; }
+.color-white { background: #f4f4f2; }
 
 .storage-option {
   min-width: 60px;
@@ -711,10 +822,11 @@
     height: min(550px, 75vw);
   }
   .detail-thumbnails {
-    grid-template-columns: repeat(4, minmax(70px, 111px));
+    gap: 9px;
   }
   .detail-thumb {
-    width: 100%;
+    flex-basis: clamp(84px, 26vw, 111px);
+    width: clamp(84px, 26vw, 111px);
   }
   .detail-product-info {
     padding-top: 10px;
@@ -948,6 +1060,9 @@
   .product-detail-layout {
     grid-template-columns: 1fr;
   }
+  .story-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .stats-bar {
     grid-template-columns: repeat(2, 1fr);
   }
@@ -956,5 +1071,350 @@
   }
   .product-detail-visual img {
     max-height: 300px;
+  }
+}
+
+@media (max-width: 540px) {
+  .story-visual {
+    padding: 1.5rem;
+  }
+
+  .stats-bar {
+    gap: 1rem;
+    padding: 2rem 1rem;
+  }
+}
+
+/* --- TEAM MEMBERS --- */
+.team-members-section {
+  overflow: hidden;
+  padding: clamp(4.5rem, 9vw, 8rem) 0;
+  background: #f5f5f7;
+  font-family: 'Inter', sans-serif;
+}
+
+.team-members-layout {
+  display: grid;
+  grid-template-columns: minmax(265px, 0.78fr) minmax(0, 1.22fr);
+  gap: clamp(2rem, 5vw, 5.5rem);
+  align-items: center;
+}
+
+.team-copy {
+  position: relative;
+  z-index: 1;
+}
+
+.team-copy.is-content-changing {
+  animation: teamCopyFadeIn 420ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+@keyframes teamCopyFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.team-intro h2,
+.team-profile h2 {
+  margin: 0 0 1rem;
+  color: #141416;
+  font-size: clamp(2.1rem, 4vw, 3.35rem);
+  line-height: 1.04;
+  letter-spacing: -0.045em;
+}
+
+.team-intro > p,
+.team-profile > p {
+  max-width: 440px;
+  color: #6e6e73;
+  font-size: 1rem;
+  line-height: 1.7;
+}
+
+.team-name-list {
+  display: grid;
+  gap: 0.1rem;
+  margin: 1.8rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.team-name-button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.8rem 0;
+  border: 0;
+  border-bottom: 1px solid #d9d9de;
+  background: transparent;
+  color: #333338;
+  font: inherit;
+  font-size: 0.94rem;
+  text-align: left;
+  cursor: pointer;
+  transition: color 180ms ease, padding 180ms ease;
+}
+
+.team-name-button span {
+  color: #f2852e;
+  opacity: 0;
+  transform: translate(-4px, 4px);
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.team-name-button:hover,
+.team-name-button:focus-visible {
+  padding-left: 0.35rem;
+  color: #e5701e;
+}
+
+.team-name-button:hover span,
+.team-name-button:focus-visible span {
+  opacity: 1;
+  transform: translate(0, 0);
+}
+
+.team-profile-nim {
+  margin: 0.35rem 0;
+}
+
+.team-profile-nim strong {
+  margin-left: 0.4rem;
+  color: #141416;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+}
+
+.team-profile .team-profile-role {
+  margin: 1.2rem 0 0.25rem;
+  color: #e5701e;
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.team-profile .team-profile-contribution {
+  margin-top: 0.4rem;
+}
+
+.team-return-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin-top: 1.4rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #141416;
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 650;
+  cursor: pointer;
+  transition: color 180ms ease, gap 180ms ease;
+}
+
+.team-return-button:hover,
+.team-return-button:focus-visible {
+  gap: 0.8rem;
+  color: #e5701e;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .team-copy.is-content-changing {
+    animation: none;
+  }
+}
+
+.team-photo-stage {
+  position: relative;
+  min-width: 0;
+  min-height: 570px;
+  overflow: hidden;
+  isolation: isolate;
+  perspective: 1050px;
+  perspective-origin: center;
+  transform-style: preserve-3d;
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  border-radius: 32px;
+  background:
+    radial-gradient(ellipse at 50% 48%, rgba(255, 255, 255, 0.98), rgba(255, 255, 255, 0.52) 48%, transparent 76%),
+    linear-gradient(145deg, #eeeef2, #e5e5ea);
+}
+
+.team-photo-card {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 1;
+  display: block;
+  width: clamp(132px, 17vw, 190px);
+  aspect-ratio: 0.78;
+  overflow: hidden;
+  padding: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  border-radius: 22px;
+  background: #fff;
+  box-shadow: 0 16px 42px rgba(30, 30, 40, 0.16);
+  cursor: pointer;
+  transform: translate3d(-50%, -50%, 0);
+  transform-style: preserve-3d;
+  backface-visibility: visible;
+  transition: filter 350ms ease, box-shadow 350ms ease;
+  will-change: left, top, transform, opacity;
+}
+
+.team-photo-card img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 16px;
+  object-fit: cover;
+  object-position: center 35%;
+}
+
+.team-photo-card:nth-child(2) img { object-position: center 32%; }
+.team-photo-card:nth-child(4) img { object-position: center 38%; }
+
+.team-photo-name {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  left: 12px;
+  overflow: hidden;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 999px;
+  background: rgba(18, 18, 22, 0.68);
+  color: #fff;
+  font-size: 0.76rem;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translateY(5px);
+  transition: opacity 220ms ease, transform 220ms ease;
+}
+
+.team-photo-card:focus-visible .team-photo-name,
+.team-photo-card.is-focused .team-photo-name {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.team-photo-card:focus-visible {
+  z-index: 4;
+  outline: 3px solid rgba(242, 133, 46, 0.72);
+  outline-offset: 3px;
+}
+
+.team-photo-card.is-focused {
+  z-index: 5;
+  outline: 3px solid rgba(242, 133, 46, 0.72);
+  outline-offset: 3px;
+  box-shadow: 0 28px 75px rgba(30, 30, 40, 0.3);
+}
+
+.team-photo-card.is-dimmed {
+  filter: saturate(0.55);
+}
+
+.team-stage-hint {
+  position: absolute;
+  right: 1rem;
+  bottom: 0.8rem;
+  left: 1rem;
+  z-index: 6;
+  margin: 0;
+  color: #77777e;
+  font-size: 0.76rem;
+  text-align: center;
+  pointer-events: none;
+  transition: opacity 180ms ease;
+}
+
+.team-photo-stage.has-focus .team-stage-hint {
+  opacity: 0;
+}
+
+@media (max-width: 900px) {
+  .team-members-layout {
+    grid-template-columns: 1fr;
+    gap: 2rem;
+  }
+
+  .team-copy {
+    max-width: 620px;
+  }
+
+  .team-photo-stage {
+    min-height: 540px;
+  }
+
+  .team-photo-card {
+    width: clamp(124px, 19vw, 175px);
+  }
+}
+
+@media (max-width: 540px) {
+  .page-container {
+    width: min(1320px, calc(100% - 32px));
+  }
+
+  .catalog-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .catalog-card {
+    min-width: 0;
+  }
+
+  .page-hero {
+    width: min(1320px, calc(100% - 32px));
+    padding: 3rem 1.25rem;
+  }
+
+  .team-members-section {
+    padding: 4rem 0;
+  }
+
+  .team-members-layout {
+    width: min(100% - 32px, 1320px);
+  }
+
+  .team-photo-stage {
+    min-height: 490px;
+    border-radius: 24px;
+  }
+
+  .team-photo-card {
+    width: clamp(105px, 30vw, 138px);
+    padding: 5px;
+    border-radius: 17px;
+  }
+
+  .team-photo-card img {
+    border-radius: 12px;
+  }
+
+  .team-photo-name {
+    right: 8px;
+    bottom: 8px;
+    left: 8px;
+    padding: 0.35rem 0.5rem;
+    font-size: 0.68rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .team-photo-card {
+    transition-duration: 1ms;
   }
 }

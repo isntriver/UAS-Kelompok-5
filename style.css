@@ -17,7 +17,7 @@ body {
     font-family: var(--font-body);
     margin: 0 auto;
     max-width: 1440px;
-    min-width: 320px;
+    min-width: min(320px, 100%);
 }
 
 a {
@@ -38,6 +38,7 @@ a {
     margin: 0 auto;
     max-width: 1300px;
     padding: 0 min(10px, 0.6944vw);
+    position: relative;
     width: calc(100% - min(9.7222vw, 140px));
 }
 
@@ -689,42 +690,58 @@ main {
 
 @media (max-width: 520px) {
     .header-inner {
-        gap: 16px;
+        gap: 12px;
     }
 
     .brand {
-        width: 120px;
+        width: min(120px, 30vw);
     }
 
     .main-nav {
-        gap: 22px;
+        gap: clamp(12px, 4vw, 18px);
     }
 
     .main-nav a {
         font-size: 14px;
     }
 
+    .header-icons {
+        height: auto;
+        transform: none;
+        width: min(108px, 27vw);
+    }
+
+    .benefits {
+        padding: 0 16px;
+    }
+
     .benefit-list {
-        gap: 18px 8px;
+        gap: 18px 10px;
     }
 
     .benefit {
         align-items: flex-start;
-        gap: 8px;
+        gap: 6px;
+        min-width: 0;
     }
 
     .benefit-icon {
-        margin-right: -20px;
-        transform: scale(0.66);
+        flex-basis: 44px;
+        height: 44px;
+        margin-right: -10px;
+        transform: scale(0.72);
+        width: 44px;
     }
 
     .benefit-icon--shield {
-        margin-right: -14px;
-        transform: scale(0.66);
+        flex-basis: 38px;
+        margin-right: -8px;
+        transform: scale(0.72);
     }
 
     .benefit-copy strong {
-        font-size: 14px;
+        font-size: 13px;
+        white-space: normal;
     }
 
     .benefit-copy small {
@@ -840,5 +857,504 @@ main {
 
     .footer-social h2 {
         font-size: 16px;
+    }
+}
+
+.asterio-music-widget {
+    bottom: 24px;
+    font-family: var(--font-body);
+    position: fixed;
+    right: 24px;
+    z-index: 950;
+}
+
+.asterio-music-widget.is-in-header {
+    bottom: auto;
+    position: absolute;
+    right: 170px;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 30;
+}
+
+.asterio-music-widget.is-floating {
+    animation: asterioMusicArrival 520ms cubic-bezier(0.2, 0.85, 0.25, 1) both;
+}
+
+.asterio-music-trigger {
+    align-items: center;
+    background: #111;
+    border: 0;
+    border-radius: 50%;
+    box-shadow: 0 8px 26px rgba(0, 0, 0, 0.22);
+    color: #fff;
+    cursor: pointer;
+    display: flex;
+    font: 600 26px/1 var(--font-body);
+    height: 58px;
+    justify-content: center;
+    transition: background 180ms ease, transform 180ms ease;
+    width: 58px;
+}
+
+.asterio-music-trigger:hover,
+.asterio-music-trigger:focus-visible,
+.asterio-music-trigger.is-playing {
+    background: var(--color-orange);
+    transform: translateY(-2px);
+}
+
+.asterio-music-widget.is-in-header .asterio-music-trigger,
+.asterio-music-widget.is-in-header .asterio-music-trigger:hover,
+.asterio-music-widget.is-in-header .asterio-music-trigger:focus-visible,
+.asterio-music-widget.is-in-header .asterio-music-trigger.is-playing {
+    background: #dedee2;
+    box-shadow: none;
+    color: #111;
+    height: 48px;
+    transform: none;
+    width: 48px;
+}
+
+.asterio-music-icon {
+    display: block;
+    transform-origin: center;
+}
+
+.asterio-music-widget.is-floating .asterio-music-icon {
+    animation: asterioMusicJelly 720ms cubic-bezier(0.2, 0.85, 0.25, 1) 140ms both;
+}
+
+.asterio-music-trigger:focus-visible,
+.asterio-music-controls button:focus-visible,
+.asterio-music-entry:focus-visible {
+    outline: 3px solid #f8b27d;
+    outline-offset: 4px;
+}
+
+.asterio-music-panel {
+    --asterio-music-collapse-y: 34px;
+    align-items: center;
+    background: #fff;
+    border: 1px solid rgba(17, 17, 17, 0.06);
+    border-radius: 22px;
+    bottom: calc(100% + 14px);
+    box-shadow: 0 16px 48px rgba(0, 0, 0, 0.2);
+    display: grid;
+    gap: 12px;
+    grid-template-columns: 58px minmax(0, 1fr);
+    padding: 14px;
+    position: absolute;
+    right: 0;
+    transform-origin: right bottom;
+    width: min(330px, calc(100vw - 32px));
+}
+
+.asterio-music-panel.is-opening {
+    animation: asterioMusicGenieOut 430ms cubic-bezier(0.18, 0.85, 0.25, 1) both;
+}
+
+.asterio-music-panel.is-closing {
+    animation: asterioMusicGenieIn 380ms cubic-bezier(0.65, 0, 0.8, 0.15) both;
+    pointer-events: none;
+}
+
+.asterio-music-panel[hidden] {
+    display: none;
+}
+
+.asterio-music-widget.is-in-header .asterio-music-panel {
+    --asterio-music-collapse-y: -34px;
+    bottom: auto;
+    top: calc(100% + 14px);
+    transform-origin: right top;
+}
+
+.asterio-music-panel::after {
+    background: #fff;
+    border-radius: 3px;
+    bottom: -7px;
+    content: "";
+    height: 14px;
+    position: absolute;
+    right: 22px;
+    transform: rotate(45deg);
+    width: 14px;
+}
+
+.asterio-music-widget.is-in-header .asterio-music-panel::after {
+    bottom: auto;
+    top: -7px;
+}
+
+.asterio-music-cover {
+    aspect-ratio: 1;
+    border-radius: 13px;
+    grid-row: span 2;
+    object-fit: cover;
+    width: 58px;
+}
+
+.asterio-music-info {
+    display: grid;
+    gap: 3px;
+    min-width: 0;
+}
+
+.asterio-music-eyebrow {
+    color: #8a8a91;
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+}
+
+.asterio-music-title {
+    color: #171719;
+    font-size: 0.94rem;
+    line-height: 1.2;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.asterio-music-artist {
+    color: #6e6e73;
+    font-size: 0.78rem;
+}
+
+.asterio-music-controls {
+    align-items: center;
+    display: flex;
+    gap: 9px;
+    grid-column: 1 / -1;
+}
+
+.asterio-music-controls button {
+    border: 0;
+    cursor: pointer;
+    font: inherit;
+}
+
+.asterio-music-play {
+    align-items: center;
+    background: var(--color-orange);
+    border-radius: 50%;
+    color: #fff;
+    display: inline-flex;
+    font-size: 0.92rem !important;
+    height: 38px;
+    justify-content: center;
+    padding: 0;
+    width: 38px;
+}
+
+.asterio-music-mute {
+    align-items: center;
+    background: #f3f3f5;
+    border-radius: 50%;
+    color: #29292d;
+    display: inline-flex;
+    height: 38px;
+    justify-content: center;
+    padding: 0;
+    width: 38px;
+}
+
+.asterio-music-mute svg {
+    height: 19px;
+    width: 19px;
+}
+
+.asterio-music-status {
+    color: #8a4d16;
+    font-size: 0.72rem;
+    grid-column: 1 / -1;
+    line-height: 1.35;
+    margin: -4px 0 0;
+}
+
+.asterio-music-status:empty {
+    display: none;
+}
+
+.asterio-music-gate {
+    align-items: center;
+    backdrop-filter: blur(12px);
+    background: rgba(15, 15, 18, 0.62);
+    display: grid;
+    inset: 0;
+    justify-items: center;
+    opacity: 1;
+    position: fixed;
+    transition: opacity 380ms ease, visibility 380ms ease;
+    visibility: visible;
+    z-index: 10000;
+}
+
+.asterio-music-gate.is-closing {
+    opacity: 0;
+    pointer-events: none;
+    visibility: hidden;
+}
+
+.asterio-music-entry {
+    align-items: center;
+    background: transparent;
+    border: 0;
+    color: #fff;
+    cursor: pointer;
+    display: grid;
+    gap: 12px;
+    justify-items: center;
+    padding: 24px;
+    text-align: center;
+}
+
+.asterio-music-mark {
+    background: #fff;
+    border-radius: 25px;
+    box-shadow: 0 14px 54px rgba(0, 0, 0, 0.28);
+    display: block;
+    height: 104px;
+    overflow: hidden;
+    position: relative;
+    transition: transform 220ms ease;
+    width: 104px;
+}
+
+.asterio-music-entry:hover .asterio-music-mark {
+    transform: scale(1.06);
+}
+
+.asterio-music-mark img {
+    height: auto;
+    left: 0;
+    max-width: none;
+    position: absolute;
+    top: 0;
+    width: 430px;
+}
+
+.asterio-music-entry-title {
+    font-size: clamp(1.35rem, 4vw, 1.8rem);
+    font-weight: 700;
+    letter-spacing: -0.035em;
+}
+
+.asterio-music-entry-caption {
+    color: rgba(255, 255, 255, 0.75);
+    font-size: 0.9rem;
+}
+
+@keyframes asterioMusicArrival {
+    0% {
+        opacity: 0;
+        transform: translateX(42px) scale(0.45);
+    }
+
+    68% {
+        opacity: 1;
+        transform: translateX(-5px) scale(1.12);
+    }
+
+    86% {
+        transform: translateX(2px) scale(0.96);
+    }
+
+    100% {
+        opacity: 1;
+        transform: translateX(0) scale(1);
+    }
+}
+
+@keyframes asterioMusicJelly {
+    0% {
+        transform: scale(0.35) rotate(-24deg);
+    }
+
+    48% {
+        transform: scale(1.3, 0.72) rotate(8deg);
+    }
+
+    70% {
+        transform: scale(0.88, 1.16) rotate(-4deg);
+    }
+
+    86% {
+        transform: scale(1.06, 0.96) rotate(2deg);
+    }
+
+    100% {
+        transform: scale(1) rotate(0);
+    }
+}
+
+@keyframes asterioMusicGenieOut {
+    0% {
+        filter: blur(4px);
+        opacity: 0;
+        transform: translate3d(22px, var(--asterio-music-collapse-y), 0) scale(0.08, 0.12) skewX(10deg);
+    }
+
+    58% {
+        filter: blur(0);
+        opacity: 1;
+        transform: translate3d(-3px, 0, 0) scale(1.04, 1.08) skewX(-1deg);
+    }
+
+    100% {
+        filter: blur(0);
+        opacity: 1;
+        transform: translate3d(0, 0, 0) scale(1, 1) skewX(0);
+    }
+}
+
+@keyframes asterioMusicGenieIn {
+    0% {
+        filter: blur(0);
+        opacity: 1;
+        transform: translate3d(0, 0, 0) scale(1, 1) skewX(0);
+    }
+
+    54% {
+        filter: blur(1px);
+        opacity: 0.88;
+        transform: translate3d(8px, 0, 0) scale(0.78, 0.4) skewX(5deg);
+    }
+
+    100% {
+        filter: blur(4px);
+        opacity: 0;
+        transform: translate3d(22px, var(--asterio-music-collapse-y), 0) scale(0.08, 0.12) skewX(10deg);
+    }
+}
+
+@media (max-width: 520px) {
+    .asterio-music-widget {
+        bottom: 16px;
+        right: 16px;
+    }
+
+    .asterio-music-widget.is-in-header {
+        right: calc(min(108px, 27vw) + 28px);
+        top: -6px;
+        transform: none;
+    }
+
+    .asterio-music-trigger {
+        height: 54px;
+        width: 54px;
+    }
+
+    .asterio-music-widget.is-in-header .asterio-music-trigger,
+    .asterio-music-widget.is-in-header .asterio-music-trigger:hover,
+    .asterio-music-widget.is-in-header .asterio-music-trigger:focus-visible,
+    .asterio-music-widget.is-in-header .asterio-music-trigger.is-playing {
+        height: 42px;
+        width: 42px;
+    }
+
+    .asterio-music-panel {
+        width: min(330px, calc(100vw - 32px));
+    }
+}
+
+@media (max-width: 1100px) {
+    .asterio-music-panel {
+        border-radius: 999px;
+        display: flex;
+        gap: 8px;
+        min-height: 52px;
+        min-width: 138px;
+        padding: 8px;
+        width: auto;
+    }
+
+    .asterio-music-widget.is-in-header .asterio-music-panel::after {
+        right: calc(50% - 7px);
+    }
+
+    .asterio-music-cover {
+        border-radius: 50%;
+        flex: 0 0 36px;
+        grid-row: auto;
+        height: 36px;
+        width: 36px;
+    }
+
+    .asterio-music-info {
+        display: none;
+    }
+
+    .asterio-music-controls {
+        flex: none;
+        gap: 6px;
+        grid-column: auto;
+    }
+
+    .asterio-music-play,
+    .asterio-music-mute {
+        height: 34px;
+        width: 34px;
+    }
+
+    .asterio-music-play {
+        font-size: 0.82rem !important;
+    }
+
+    .asterio-music-mute svg {
+        height: 17px;
+        width: 17px;
+    }
+
+    .asterio-music-status {
+        background: #fff;
+        border-radius: 12px;
+        bottom: calc(100% + 8px);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+        grid-column: auto;
+        padding: 8px 10px;
+        position: absolute;
+        right: 0;
+        width: min(240px, calc(100vw - 32px));
+    }
+}
+
+@media (min-width: 901px) and (max-width: 1100px) {
+    .asterio-music-widget.is-in-header {
+        top: calc(50% - 24px);
+        transform: none;
+    }
+}
+
+@media (min-width: 521px) and (max-width: 900px) {
+    .asterio-music-widget.is-in-header {
+        right: 160px;
+        top: -7px;
+        transform: none;
+    }
+
+    .asterio-music-widget.is-in-header .asterio-music-trigger,
+    .asterio-music-widget.is-in-header .asterio-music-trigger:hover,
+    .asterio-music-widget.is-in-header .asterio-music-trigger:focus-visible,
+    .asterio-music-widget.is-in-header .asterio-music-trigger.is-playing {
+        height: 44px;
+        width: 44px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .asterio-music-gate,
+    .asterio-music-trigger,
+    .asterio-music-mark,
+    .asterio-music-panel.is-opening,
+    .asterio-music-panel.is-closing {
+        transition: none;
+        animation: none;
+    }
+
+    .asterio-music-widget.is-floating,
+    .asterio-music-widget.is-floating .asterio-music-icon {
+        animation: none;
     }
 }
