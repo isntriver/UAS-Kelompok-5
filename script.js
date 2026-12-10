@@ -31,6 +31,456 @@ function initFirebaseDB() {
 }
 initFirebaseDB();
 
+document.addEventListener("DOMContentLoaded", initializeAsterioMusic);
+
+function initializeAsterioMusic() {
+  const tracks = {
+    eta: {
+      title: "ETA",
+      artist: "NewJeans",
+      audio: "assets/music/newjeans-eta.m4a",
+      cover: "assets/music/newjeans-eta.jpg"
+    },
+    dirtyWork: {
+      title: "Dirty Work",
+      artist: "aespa",
+      audio: "assets/music/aespa-dirty-work.m4a",
+      cover: "assets/music/aespa-dirty-work.jpg"
+    },
+    lullaby: {
+      title: "Lullaby",
+      artist: "CORTIS",
+      audio: "assets/music/cortis-lullaby.m4a",
+      cover: "assets/music/cortis-lullaby.jpg"
+    },
+    newTrick: {
+      title: "new trick",
+      artist: "ROSÉ",
+      audio: "assets/music/rose-new-trick.m4a",
+      cover: "assets/music/rose-new-trick.jpg"
+    }
+  };
+  const storageKeys = {
+    started: "asterio-music-started",
+    shouldPlay: "asterio-music-should-play",
+    muted: "asterio-music-muted"
+  };
+
+  function readSessionValue(key) {
+    try {
+      return window.sessionStorage.getItem(key);
+    } catch (error) {
+      console.error("Asterio music session state could not be read.", error);
+      return null;
+    }
+  }
+
+  function writeSessionValue(key, value) {
+    try {
+      window.sessionStorage.setItem(key, value);
+    } catch (error) {
+      console.error("Asterio music session state could not be saved.", error);
+    }
+  }
+
+  function trackForProductId(productId) {
+    if (productId.startsWith("iphone-16")) return "dirtyWork";
+    if (productId.startsWith("iphone-17")) return "lullaby";
+    if (productId.startsWith("iphone-18")) return "newTrick";
+    return "eta";
+  }
+
+  function trackForUrl(url) {
+    if (!/product-detail\.html$/i.test(url.pathname)) return "eta";
+    return trackForProductId(new URLSearchParams(url.search).get("id") || "");
+  }
+
+  const selectedTrackId = trackForUrl(new URL(window.location.href));
+  const selectedTrack = tracks[selectedTrackId];
+  if (!selectedTrack) return;
+  const previousTrackId = readSessionValue("asterio-music-last-track");
+  writeSessionValue("asterio-music-last-track", selectedTrackId);
+  const didTrackChange = previousTrackId && previousTrackId !== selectedTrackId;
+
+  const audio = document.createElement("audio");
+  audio.preload = "metadata";
+  audio.volume = 0;
+  audio.src = selectedTrack.audio;
+
+  const widget = document.createElement("div");
+  widget.className = "asterio-music-widget";
+  widget.innerHTML = `
+    <button class="asterio-music-trigger" type="button" aria-label="Putar musik dan buka pemutar" aria-controls="asterio-music-panel" aria-expanded="false"><span class="asterio-music-icon" aria-hidden="true">▶</span></button>
+    <section class="asterio-music-panel" id="asterio-music-panel" aria-label="Pemutar musik" hidden>
+      <img class="asterio-music-cover" src="${selectedTrack.cover}" alt="${selectedTrack.artist} - ${selectedTrack.title} cover">
+      <div class="asterio-music-info">
+        <span class="asterio-music-eyebrow">NOW PLAYING</span>
+        <strong class="asterio-music-title">${selectedTrack.title}</strong>
+        <span class="asterio-music-artist">${selectedTrack.artist}</span>
+      </div>
+      <div class="asterio-music-controls">
+        <button class="asterio-music-play" type="button" aria-label="Putar musik">▶</button>
+        <button class="asterio-music-mute" type="button" aria-label="Matikan suara" title="Matikan suara"><span class="visually-hidden">Mute</span></button>
+      </div>
+      <p class="asterio-music-status" aria-live="polite"></p>
+    </section>
+  `;
+  const trigger = widget.querySelector(".asterio-music-trigger");
+  const panel = widget.querySelector(".asterio-music-panel");
+  const cover = widget.querySelector(".asterio-music-cover");
+  const title = widget.querySelector(".asterio-music-title");
+  const artist = widget.querySelector(".asterio-music-artist");
+  const playButton = widget.querySelector(".asterio-music-play");
+  const muteButton = widget.querySelector(".asterio-music-mute");
+  const status = widget.querySelector(".asterio-music-status");
+  const gate = document.createElement("div");
+  gate.className = "asterio-music-gate";
+  gate.setAttribute("role", "dialog");
+  gate.setAttribute("aria-modal", "true");
+  gate.setAttribute("aria-label", "Mulai musik Asterio");
+  gate.innerHTML = `
+    <button class="asterio-music-entry" type="button" aria-label="Masuk ke Asterio dan mulai musik">
+      <span class="asterio-music-mark"><img src="assets/asterio-logo.png" alt=""></span>
+      <span class="asterio-music-entry-title">Masuk ke Asterio</span>
+      <span class="asterio-music-entry-caption">Sentuh untuk mulai menjelajah</span>
+    </button>
+  `;
+  const entryButton = gate.querySelector(".asterio-music-entry");
+
+  document.body.append(audio, widget);
+
+  let activeTrackId = selectedTrackId;
+  let closePanelTimer = 0;
+  let panelAnimationTimer = 0;
+  let volumeFadeFrame = 0;
+  let lastPositionSaveAt = 0;
+  let audioContext = null;
+  let audioGain = null;
+  const targetMusicVolume = 0.08;
+  const positionKey = (trackId) => `asterio-music-position-${trackId}`;
+
+  function prepareAudioOutput() {
+    const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextConstructor) {
+      audio.volume = 0;
+      return;
+    }
+
+    if (!audioGain) {
+      try {
+        audioContext = new AudioContextConstructor();
+        const source = audioContext.createMediaElementSource(audio);
+        audioGain = audioContext.createGain();
+        audioGain.gain.value = 0;
+        source.connect(audioGain);
+        audioGain.connect(audioContext.destination);
+        audio.volume = 1;
+      } catch (error) {
+        console.error("Asterio Web Audio volume control could not be initialized.", error);
+        audioContext = null;
+        audioGain = null;
+        audio.volume = 0;
+        return;
+      }
+    }
+
+    if (audioContext.state === "suspended") {
+      const resumeRequest = audioContext.resume();
+      if (resumeRequest && typeof resumeRequest.catch === "function") {
+        resumeRequest.catch((error) => {
+          console.error("Asterio Web Audio could not be resumed.", error);
+          status.textContent = "Tekan Play untuk mengaktifkan musik.";
+          setPanelVisible(true, false);
+        });
+      }
+    }
+  }
+
+  function fadeAudioTo(targetVolume, duration, onComplete) {
+    window.cancelAnimationFrame(volumeFadeFrame);
+    const startingVolume = audioGain ? audioGain.gain.value : audio.volume;
+    const startTime = performance.now();
+    const fadeDuration = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : duration;
+
+    function step(timestamp) {
+      const progress = fadeDuration === 0 ? 1 : Math.min((timestamp - startTime) / fadeDuration, 1);
+      const volume = startingVolume + (targetVolume - startingVolume) * progress;
+      if (audioGain) {
+        audioGain.gain.value = volume;
+      } else {
+        audio.volume = volume;
+      }
+      if (progress < 1) {
+        volumeFadeFrame = window.requestAnimationFrame(step);
+      } else if (onComplete) {
+        onComplete();
+      }
+    }
+
+    volumeFadeFrame = window.requestAnimationFrame(step);
+  }
+
+  function updatePlaybackControls() {
+    const isPlaying = !audio.paused && !audio.ended;
+    widget.querySelector(".asterio-music-icon").textContent = isPlaying ? "Ⅱ" : "▶";
+    playButton.textContent = isPlaying ? "Ⅱ" : "▶";
+    playButton.setAttribute("aria-label", isPlaying ? "Jeda musik" : "Putar musik");
+    trigger.setAttribute("aria-label", isPlaying ? "Jeda musik dan buka pemutar" : "Putar musik dan buka pemutar");
+    trigger.classList.toggle("is-playing", isPlaying);
+  }
+
+  function positionHeaderMusicPanel() {
+    if (panel.hidden) return;
+    if (!widget.classList.contains("is-in-header") || window.innerWidth > 1100) {
+      resetHeaderMusicPanelPosition();
+      return;
+    }
+
+    const triggerRect = trigger.getBoundingClientRect();
+    panel.style.position = "fixed";
+    panel.style.width = "138px";
+    panel.style.right = "auto";
+    panel.style.top = `${triggerRect.bottom + 14}px`;
+    panel.style.transformOrigin = "center top";
+    const panelWidth = panel.offsetWidth;
+    const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+    panel.style.left = `${Math.max(16, (viewportWidth - panelWidth) / 2)}px`;
+  }
+
+  function resetHeaderMusicPanelPosition() {
+    panel.style.position = "";
+    panel.style.left = "";
+    panel.style.right = "";
+    panel.style.top = "";
+    panel.style.transformOrigin = "";
+    panel.style.width = "";
+  }
+
+  function setPanelVisible(visible, temporary) {
+    window.clearTimeout(closePanelTimer);
+    window.clearTimeout(panelAnimationTimer);
+    if (!visible) {
+      closeMusicPanel();
+      return;
+    }
+
+    panel.hidden = false;
+    positionHeaderMusicPanel();
+    panel.classList.remove("is-closing", "is-opening");
+    void panel.offsetWidth;
+    panel.classList.add("is-opening");
+    trigger.setAttribute("aria-expanded", "true");
+    if (temporary) {
+      closePanelTimer = window.setTimeout(closeMusicPanel, 3000);
+    }
+  }
+
+  function closeMusicPanel() {
+    window.clearTimeout(closePanelTimer);
+    if (panel.hidden) return;
+    panel.classList.remove("is-opening");
+    trigger.setAttribute("aria-expanded", "false");
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      panel.hidden = true;
+      panel.classList.remove("is-closing");
+      return;
+    }
+    panel.classList.add("is-closing");
+    window.clearTimeout(panelAnimationTimer);
+    panelAnimationTimer = window.setTimeout(() => {
+      if (panel.classList.contains("is-closing")) {
+        panel.hidden = true;
+        panel.classList.remove("is-closing");
+      }
+    }, 420);
+  }
+
+  function restartPanelCollapseTimer() {
+    if (!panel.hidden) {
+      window.clearTimeout(closePanelTimer);
+      closePanelTimer = window.setTimeout(closeMusicPanel, 3000);
+    }
+  }
+
+  function saveTrackPosition(force) {
+    if (audio.readyState === 0 || !Number.isFinite(audio.currentTime)) return;
+    const now = Date.now();
+    if (!force && now - lastPositionSaveAt < 1000) return;
+    writeSessionValue(positionKey(activeTrackId), String(audio.currentTime));
+    lastPositionSaveAt = now;
+  }
+
+  function restoreTrackPosition() {
+    const savedPosition = Number(readSessionValue(positionKey(activeTrackId)));
+    if (!Number.isFinite(savedPosition) || savedPosition <= 0) return;
+    const lastSeekablePosition = Number.isFinite(audio.duration) ? Math.max(0, audio.duration - 1) : savedPosition;
+    audio.currentTime = Math.min(savedPosition, lastSeekablePosition);
+  }
+
+  function handlePlaybackError(error) {
+    if (error && error.name === "NotAllowedError") {
+      status.textContent = "Tekan Play untuk melanjutkan musik.";
+    } else {
+      status.textContent = "Musik tidak dapat diputar. Coba tekan Play lagi.";
+      console.error("Asterio music playback failed.", error);
+    }
+    updatePlaybackControls();
+    setPanelVisible(true, false);
+  }
+
+  function startPlayback() {
+    writeSessionValue(storageKeys.shouldPlay, "true");
+    status.textContent = "";
+    prepareAudioOutput();
+    const playRequest = audio.play();
+    if (playRequest && typeof playRequest.then === "function") {
+      playRequest.then(() => fadeAudioTo(targetMusicVolume, 420)).catch(handlePlaybackError);
+    } else {
+      fadeAudioTo(targetMusicVolume, 420);
+    }
+  }
+
+  function setMuteState(isMuted) {
+    audio.muted = isMuted;
+    writeSessionValue(storageKeys.muted, String(isMuted));
+    const accessibleLabel = isMuted ? "Nyalakan suara" : "Matikan suara";
+    const icon = isMuted
+      ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z" fill="currentColor"/><path d="m16 9 5 6m0-6-5 6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/></svg>'
+      : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z" fill="currentColor"/><path d="M15.5 8.5a5 5 0 0 1 0 7m2.5-9a9 9 0 0 1 0 11" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/></svg>';
+    muteButton.innerHTML = `${icon}<span class="visually-hidden">${accessibleLabel}</span>`;
+    muteButton.setAttribute("aria-label", accessibleLabel);
+    muteButton.title = accessibleLabel;
+  }
+
+  function saveStateBeforeLeaving() {
+    saveTrackPosition(true);
+    writeSessionValue(storageKeys.shouldPlay, String(!audio.paused && !audio.ended));
+  }
+
+  audio.addEventListener("loadedmetadata", restoreTrackPosition);
+  audio.addEventListener("timeupdate", () => saveTrackPosition(false));
+  audio.addEventListener("play", updatePlaybackControls);
+  audio.addEventListener("pause", updatePlaybackControls);
+  audio.addEventListener("ended", () => {
+    writeSessionValue(storageKeys.shouldPlay, "false");
+    writeSessionValue(positionKey(activeTrackId), "0");
+    updatePlaybackControls();
+  });
+  panel.addEventListener("animationend", (event) => {
+    if (event.target !== panel) return;
+    if (event.animationName === "asterioMusicGenieOut") {
+      panel.classList.remove("is-opening");
+    } else if (event.animationName === "asterioMusicGenieIn") {
+      window.clearTimeout(panelAnimationTimer);
+      panel.hidden = true;
+      panel.classList.remove("is-closing");
+    }
+  });
+  panel.addEventListener("pointerdown", restartPanelCollapseTimer);
+  panel.addEventListener("keydown", restartPanelCollapseTimer);
+  window.addEventListener("pagehide", saveStateBeforeLeaving);
+
+  trigger.addEventListener("click", () => {
+    setPanelVisible(true, true);
+    if (audio.paused) {
+      startPlayback();
+    } else {
+      audio.pause();
+      writeSessionValue(storageKeys.shouldPlay, "false");
+      status.textContent = "";
+    }
+  });
+  playButton.addEventListener("click", () => {
+    if (audio.paused) {
+      startPlayback();
+    } else {
+      audio.pause();
+      writeSessionValue(storageKeys.shouldPlay, "false");
+      status.textContent = "";
+    }
+  });
+  muteButton.addEventListener("click", () => setMuteState(!audio.muted));
+  entryButton.addEventListener("click", () => {
+    writeSessionValue(storageKeys.started, "true");
+    gate.classList.add("is-closing");
+    setPanelVisible(true, true);
+    startPlayback();
+    window.setTimeout(() => gate.remove(), 420);
+  });
+
+  const header = document.querySelector(".site-header");
+  const headerInner = header && header.querySelector(".header-inner");
+  function updateMusicControlPlacement() {
+    if (!headerInner) return;
+    const headerRect = header.getBoundingClientRect();
+    const headerIsVisible = headerRect.bottom > 48 && headerRect.top < window.innerHeight;
+    if (headerIsVisible && widget.parentElement !== headerInner) {
+      headerInner.append(widget);
+      widget.classList.remove("is-floating");
+      widget.classList.add("is-in-header");
+    } else if (!headerIsVisible && widget.parentElement === headerInner) {
+      document.body.append(widget);
+      widget.classList.remove("is-in-header");
+      widget.classList.add("is-floating");
+      resetHeaderMusicPanelPosition();
+    }
+    positionHeaderMusicPanel();
+  }
+
+  if (headerInner) {
+    window.addEventListener("scroll", updateMusicControlPlacement, { passive: true });
+    window.addEventListener("resize", updateMusicControlPlacement, { passive: true });
+    updateMusicControlPlacement();
+  }
+
+  document.addEventListener("click", (event) => {
+    if (
+      event.defaultPrevented
+      || event.button !== 0
+      || event.metaKey
+      || event.ctrlKey
+      || event.shiftKey
+      || event.altKey
+      || !(event.target instanceof Element)
+    ) return;
+    const link = event.target.closest("a[href]");
+    if (!link || link.target === "_blank" || link.hasAttribute("download")) return;
+    const destination = new URL(link.href, window.location.href);
+    const currentDirectory = window.location.pathname.slice(0, window.location.pathname.lastIndexOf("/") + 1);
+    if (
+      destination.protocol !== window.location.protocol
+      || destination.host !== window.location.host
+      || !destination.pathname.startsWith(currentDirectory)
+      || !/\.html$/i.test(destination.pathname)
+      || (destination.pathname === window.location.pathname && destination.search === window.location.search)
+    ) return;
+
+    event.preventDefault();
+    saveTrackPosition(true);
+    const shouldKeepPlaying = !audio.paused && !audio.ended;
+    writeSessionValue(storageKeys.shouldPlay, String(shouldKeepPlaying));
+    const navigateToPage = () => window.location.assign(destination.href);
+    if (shouldKeepPlaying) {
+      fadeAudioTo(0, 260, navigateToPage);
+    } else {
+      navigateToPage();
+    }
+  }, true);
+
+  const isMuted = readSessionValue(storageKeys.muted) === "true";
+  setMuteState(isMuted);
+  updatePlaybackControls();
+
+  if (readSessionValue(storageKeys.started) !== "true") {
+    document.body.append(gate);
+  } else {
+    if (didTrackChange) setPanelVisible(true, true);
+    if (readSessionValue(storageKeys.shouldPlay) !== "false") {
+      startPlayback();
+    }
+  }
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   // 1. INJECT CSS UI (DRAWER KERANJANG, CHECKOUT, PROFIL & KONTROL STOK)
   const style = document.createElement("style");
@@ -141,10 +591,10 @@ document.addEventListener("DOMContentLoaded", () => {
         { label: "512GB", extra: 2500000 }
       ],
       colors: [
-        { key: "Black", label: "Midnight Black", className: "color-black", hex: "#0f0f0f", stock: 15, img: "assets/iphone-17-figma-4.png" },
-        { key: "Pink", label: "Soft Pink", className: "color-pink", hex: "#efb2c1", stock: 12, img: "assets/iphone-17-figma-1.png" },
-        { key: "Green", label: "Sage Green", className: "color-green", hex: "#a8b99d", stock: 18, img: "assets/iphone-17-figma-0.png" },
-        { key: "Blue", label: "Mist Blue", className: "color-blue", hex: "#d5d8e8", stock: 10, img: "assets/iphone-17-figma-2.png" }
+        { key: "Black", label: "Black", className: "color-black", hex: "#242426", stock: 15, img: "assets/iphone-17-black.webp" },
+        { key: "Mist Blue", label: "Mist Blue", className: "color-blue", hex: "#b9c9e2", stock: 10, img: "assets/iphone-17-mist-blue.webp" },
+        { key: "Sage Green", label: "Sage Green", className: "color-green", hex: "#c5d0aa", stock: 18, img: "assets/iphone-17-sage.webp" },
+        { key: "White", label: "White", className: "color-white", hex: "#f4f4f2", stock: 12, img: "assets/iphone-17-white.webp" }
       ]
     },
     "iphone-air": {
@@ -157,10 +607,7 @@ document.addEventListener("DOMContentLoaded", () => {
         { label: "1TB", extra: 5000000 }
       ],
       colors: [
-        { key: "Black", label: "Space Black", className: "color-black", hex: "#0f0f0f", stock: 10, img: "assets/iphone-air-figma-3.png" },
-        { key: "Pink", label: "Light Gold", className: "color-pink", hex: "#efb2c1", stock: 9, img: "assets/iphone-air-figma-1.png" },
-        { key: "Green", label: "Cloud White", className: "color-green", hex: "#a8b99d", stock: 14, img: "assets/iphone-air-figma-2.png" },
-        { key: "Blue", label: "Sky Blue", className: "color-blue", hex: "#d5d8e8", stock: 12, img: "assets/iphone-air-figma-0.png" }
+        { key: "Sky Blue", label: "Sky Blue", className: "color-blue", hex: "#c5d9ec", stock: 12, img: "assets/iphone-air-figma-0.png" }
       ]
     },
     "iphone-duo": {
@@ -174,10 +621,21 @@ document.addEventListener("DOMContentLoaded", () => {
         { label: "2TB", extra: 9000000 }
       ],
       colors: [
-        { key: "Black", label: "Deep Obsidian", className: "color-black", hex: "#0f0f0f", stock: 8, img: "assets/iphone-duo-figma-2.png" },
-        { key: "Pink", label: "Rose Titanium", className: "color-pink", hex: "#efb2c1", stock: 6, img: "assets/iphone-duo-figma-1.png" },
-        { key: "Green", label: "Natural Titanium", className: "color-green", hex: "#a8b99d", stock: 11, img: "assets/iphone-duo-figma-0.png" },
-        { key: "Blue", label: "Pacific Titanium", className: "color-blue", hex: "#d5d8e8", stock: 7, img: "assets/iphone-duo-figma-3.png" }
+        {
+          key: "Star White",
+          label: "Star White",
+          className: "color-white",
+          hex: "#f4f3ef",
+          stock: 8,
+          img: "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/44/IPhone_Duo_Folded_Vector.svg/960px-IPhone_Duo_Folded_Vector.svg.png",
+          gallery: [
+            "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/44/IPhone_Duo_Folded_Vector.svg/960px-IPhone_Duo_Folded_Vector.svg.png",
+            "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/68/Iphone_Duo_Back_Vector.svg/960px-Iphone_Duo_Back_Vector.svg.png",
+            "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0f/Iphone_Duo_Vector_%28landscape%29.svg/960px-Iphone_Duo_Vector_%28landscape%29.svg.png",
+            "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b5/Iphone_Duo_Vector_%28portrait%29.svg/960px-Iphone_Duo_Vector_%28portrait%29.svg.png"
+          ],
+          creditHtml: 'Ilustrasi oleh <a href="https://commons.wikimedia.org/wiki/User:TheGoldenBox" target="_blank" rel="noopener noreferrer">Rafael Fernandez</a>: <a href="https://commons.wikimedia.org/wiki/File:IPhone_Duo_Folded_Vector.svg" target="_blank" rel="noopener noreferrer">tampilan terlipat</a>, <a href="https://commons.wikimedia.org/wiki/File:Iphone_Duo_Back_Vector.svg" target="_blank" rel="noopener noreferrer">belakang</a>, <a href="https://commons.wikimedia.org/wiki/File:Iphone_Duo_Vector_(landscape).svg" target="_blank" rel="noopener noreferrer">landscape</a>, <a href="https://commons.wikimedia.org/wiki/File:Iphone_Duo_Vector_(portrait).svg" target="_blank" rel="noopener noreferrer">portrait</a>, Wikimedia Commons, <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a>.'
+        }
       ]
     },
     "iphone-17-pro": {
@@ -191,10 +649,61 @@ document.addEventListener("DOMContentLoaded", () => {
         { label: "2TB", extra: 9500000 }
       ],
       colors: [
-        { key: "Black", label: "Graphite Black", className: "color-black", hex: "#0f0f0f", stock: 10, img: "assets/iphone-17-pro-figma-3.png" },
-        { key: "Pink", label: "Cosmic Orange", className: "color-pink", hex: "#d96b27", stock: 12, img: "assets/iphone-17-pro-figma-0.png" },
-        { key: "Green", label: "Silver Titanium", className: "color-green", hex: "#e1e2e4", stock: 9, img: "assets/iphone-17-pro-figma-2.png" },
-        { key: "Blue", label: "Deep Blue", className: "color-blue", hex: "#2c3e55", stock: 8, img: "assets/iphone-17-pro-figma-1.png" }
+        {
+          key: "Cosmic Orange",
+          label: "Cosmic Orange",
+          className: "color-orange",
+          hex: "#d96b27",
+          stock: 12,
+          img: "https://upload.wikimedia.org/wikipedia/commons/0/0b/IPhone_17_Pro.png",
+          gallery: [
+            "https://upload.wikimedia.org/wikipedia/commons/0/0b/IPhone_17_Pro.png"
+          ],
+          creditHtml: 'Gambar Cosmic Orange oleh Eugen Prostakov di <a href="https://commons.wikimedia.org/wiki/File:IPhone_17_Pro.png" target="_blank" rel="noopener noreferrer">Wikimedia Commons</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>.'
+        },
+        {
+          key: "Deep Blue",
+          label: "Deep Blue",
+          className: "color-blue",
+          hex: "#2c3e55",
+          stock: 8,
+          img: "https://pngimg.com/uploads/iphone17/iphone17_PNG15.png",
+          gallery: [
+            "https://pngimg.com/uploads/iphone17/iphone17_PNG15.png",
+            "https://pngimg.com/uploads/iphone17/iphone17_PNG32.png",
+            "https://pngimg.com/uploads/iphone17/iphone17_PNG18.png",
+            "https://pngimg.com/uploads/iphone17/iphone17_PNG21.png"
+          ],
+          creditHtml: 'Aset PNGimg: <a href="https://pngimg.com/image/115479" target="_blank" rel="noopener noreferrer">tampilan belakang</a>, <a href="https://pngimg.com/image/115496" target="_blank" rel="noopener noreferrer">depan-belakang</a>, <a href="https://pngimg.com/image/115482" target="_blank" rel="noopener noreferrer">panel belakang alternatif</a>, dan <a href="https://pngimg.com/image/115485" target="_blank" rel="noopener noreferrer">sisi</a>. <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC 4.0</a>.'
+        },
+        {
+          key: "Silver",
+          label: "Silver",
+          className: "color-silver",
+          hex: "#e1e2e4",
+          stock: 9,
+          img: "https://pngimg.com/uploads/iphone17/iphone17_PNG115536.png",
+          gallery: [
+            "https://pngimg.com/uploads/iphone17/iphone17_PNG115536.png",
+            "https://pngimg.com/uploads/iphone17/iphone17_PNG40.png",
+            "https://pngimg.com/uploads/iphone17/iphone17_PNG7.png",
+            "https://pngimg.com/uploads/iphone17/iphone17_PNG22.png"
+          ],
+          creditHtml: 'Aset PNGimg: <a href="https://pngimg.com/image/115536" target="_blank" rel="noopener noreferrer">tampilan belakang</a>, <a href="https://pngimg.com/image/115504" target="_blank" rel="noopener noreferrer">detail kamera</a>, <a href="https://pngimg.com/image/115471" target="_blank" rel="noopener noreferrer">sisi</a>, dan <a href="https://pngimg.com/image/115486" target="_blank" rel="noopener noreferrer">tampilan belakang lain</a>. <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC 4.0</a>.'
+        }
+      ]
+    },
+    "iphone-18-pro": {
+      id: "iphone-18-pro",
+      name: "iPhone 18 Pro",
+      comingSoon: true,
+      basePrice: 0,
+      storages: [],
+      colors: [
+        { key: "Black", label: "Black", className: "color-black", hex: "#171717", stock: 0, img: "assets/iphone-18-pro-black-front-back.png" },
+        { key: "Burgundy", label: "Burgundy", className: "color-burgundy", hex: "#713d4d", stock: 0, img: "assets/iphone-18-pro-burgundy-front-back.png" },
+        { key: "Glacier", label: "Glacier", className: "color-glacier", hex: "#b9c9dd", stock: 0, img: "assets/iphone-18-pro-glacier-front-back.png" },
+        { key: "Silver", label: "Silver", className: "color-silver", hex: "#e7e7e7", stock: 0, img: "assets/iphone-18-pro-silver-front-back.png" }
       ]
     },
     "iphone-16": {
@@ -207,10 +716,66 @@ document.addEventListener("DOMContentLoaded", () => {
         { label: "512GB", extra: 4500000 }
       ],
       colors: [
-        { key: "Black", label: "Black", className: "color-black", hex: "#0f0f0f", stock: 14, img: "assets/iphone-16-figma-4.png" },
-        { key: "Pink", label: "Pink", className: "color-pink", hex: "#efb2c1", stock: 11, img: "assets/iphone-16-figma-2.png" },
-        { key: "Green", label: "Teal", className: "color-green", hex: "#689f99", stock: 13, img: "assets/iphone-16-figma-1.png" },
-        { key: "Blue", label: "Ultramarine", className: "color-blue", hex: "#5a74d6", stock: 16, img: "assets/iphone-16-figma-0.png" }
+        {
+          key: "Black",
+          label: "Black",
+          className: "color-black",
+          hex: "#0f0f0f",
+          stock: 14,
+          img: "https://pngimg.com/uploads/iphone16/iphone16_PNG3.png",
+          gallery: [
+            "https://pngimg.com/uploads/iphone16/iphone16_PNG3.png",
+            "https://pngimg.com/uploads/iphone16/iphone16_PNG11.png",
+            "https://pngimg.com/uploads/iphone16/iphone16_PNG2.png",
+            "https://pngimg.com/uploads/iphone16/iphone16_PNG36.png"
+          ],
+          creditHtml: 'Aset PNGimg: <a href="https://pngimg.com/image/112414" target="_blank" rel="noopener noreferrer">tampilan depan-belakang</a>, <a href="https://pngimg.com/image/112422" target="_blank" rel="noopener noreferrer">tampilan depan</a>, <a href="https://pngimg.com/image/112413" target="_blank" rel="noopener noreferrer">tampilan belakang</a>, dan <a href="https://pngimg.com/image/112447" target="_blank" rel="noopener noreferrer">variasi tampilan</a>. <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC 4.0</a>.'
+        },
+        {
+          key: "Pink",
+          label: "Pink",
+          className: "color-pink",
+          hex: "#efb2c1",
+          stock: 11,
+          img: "https://pngimg.com/uploads/iphone16/iphone16_PNG37.png",
+          gallery: [
+            "https://pngimg.com/uploads/iphone16/iphone16_PNG37.png",
+            "https://pngimg.com/uploads/iphone16/iphone16_PNG27.png",
+            "https://pngimg.com/uploads/iphone16/iphone16_PNG37.png",
+            "https://pngimg.com/uploads/iphone16/iphone16_PNG27.png"
+          ],
+          creditHtml: 'Aset PNGimg: <a href="https://pngimg.com/image/112448" target="_blank" rel="noopener noreferrer">depan-belakang</a> dan <a href="https://pngimg.com/image/112438" target="_blank" rel="noopener noreferrer">sudut alternatif</a>. <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC 4.0</a>.'
+        },
+        {
+          key: "Teal",
+          label: "Teal",
+          className: "color-green",
+          hex: "#689f99",
+          stock: 13,
+          img: "https://pngimg.com/uploads/iphone16/iphone16_PNG39.png",
+          gallery: [
+            "https://pngimg.com/uploads/iphone16/iphone16_PNG39.png",
+            "https://pngimg.com/uploads/iphone16/iphone16_PNG30.png",
+            "https://pngimg.com/uploads/iphone16/iphone16_PNG25.png",
+            "https://pngimg.com/uploads/iphone16/iphone16_PNG39.png"
+          ],
+          creditHtml: 'Aset PNGimg: <a href="https://pngimg.com/image/112450" target="_blank" rel="noopener noreferrer">depan-belakang</a>, <a href="https://pngimg.com/image/112441" target="_blank" rel="noopener noreferrer">sudut alternatif</a>, dan <a href="https://pngimg.com/image/112436" target="_blank" rel="noopener noreferrer">tampilan lain</a>. <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC 4.0</a>.'
+        },
+        {
+          key: "Ultramarine",
+          label: "Ultramarine",
+          className: "color-blue",
+          hex: "#5a74d6",
+          stock: 16,
+          img: "https://pngimg.com/uploads/iphone16/iphone16_PNG5.png",
+          gallery: [
+            "https://pngimg.com/uploads/iphone16/iphone16_PNG5.png",
+            "https://pngimg.com/uploads/iphone16/iphone16_PNG34.png",
+            "https://pngimg.com/uploads/iphone16/iphone16_PNG33.png",
+            "https://pngimg.com/uploads/iphone16/iphone16_PNG31.png"
+          ],
+          creditHtml: 'Aset PNGimg: <a href="https://pngimg.com/image/112416" target="_blank" rel="noopener noreferrer">depan-belakang</a>, <a href="https://pngimg.com/image/112445" target="_blank" rel="noopener noreferrer">tampilan belakang</a>, <a href="https://pngimg.com/image/112444" target="_blank" rel="noopener noreferrer">detail kamera</a>, dan <a href="https://pngimg.com/image/112442" target="_blank" rel="noopener noreferrer">profil sisi</a>. <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC 4.0</a>.'
+        }
       ]
     }
   };
@@ -332,6 +897,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!db) return;
 
     for (const prod of Object.values(catalogDB)) {
+      if (prod.comingSoon) continue;
       const docRef = db.collection("products").doc(prod.id);
       const snap = await docRef.get();
       const defaultStocks = {};
@@ -346,7 +912,7 @@ document.addEventListener("DOMContentLoaded", () => {
       snapshot.forEach((doc) => {
         const data = doc.data();
         const prod = catalogDB[doc.id];
-        if (prod && data.colorStocks) {
+        if (prod && data.colorStocks && !prod.comingSoon) {
           prod.colors.forEach((c) => {
             if (typeof data.colorStocks[c.label] === "number") {
               c.stock = Math.max(0, data.colorStocks[c.label]);
@@ -386,13 +952,47 @@ document.addEventListener("DOMContentLoaded", () => {
     const priceEl = document.getElementById("detailPrice");
     const oldPriceEl = document.getElementById("detailOldPrice");
     const mainImgEl = document.getElementById("detailImage");
+    const detailThumbs = document.querySelectorAll(".detail-thumb");
+    const imageCreditEl = document.getElementById("detailImageCredit");
+    const imageCreditContentEl = document.getElementById("detailImageCreditContent");
+    const renderDetailColorGallery = (colorData) => {
+      if (mainImgEl && colorData.img) {
+        mainImgEl.src = colorData.img;
+        mainImgEl.alt = `${currentProd.name} ${colorData.label}`;
+      }
+
+      if (colorData.gallery) {
+        detailThumbs.forEach((button, index) => {
+          const image = button.querySelector("img");
+          const imageSource = colorData.gallery[index] || colorData.img;
+          button.hidden = !imageSource;
+          button.classList.toggle("active", index === 0);
+          if (!image || !imageSource) return;
+          image.src = imageSource;
+          image.alt = `${currentProd.name} ${colorData.label} view ${index + 1}`;
+        });
+      }
+
+      if (imageCreditEl && imageCreditContentEl) {
+        imageCreditContentEl.innerHTML = colorData.creditHtml || "";
+        imageCreditEl.hidden = !colorData.creditHtml;
+        imageCreditEl.open = false;
+      }
+    };
+    renderDetailColorGallery(selectedColorObj);
     const colorDots = document.querySelectorAll(".color-dot");
     const colorLabelEl = document.querySelector(".option-group .option-label");
-
     window.refreshDetailStockUI = function () {
       const badge = document.getElementById("pdLiveStockBadge");
       const qtySpan = document.getElementById("pdQtyValue");
       if (!badge) return;
+
+      if (currentProd.comingSoon) {
+        badge.textContent = "Coming Soon";
+        if (addCartBtn) { addCartBtn.disabled = true; addCartBtn.textContent = "Coming Soon"; }
+        if (buyNowBtn) buyNowBtn.hidden = true;
+        return;
+      }
 
       if (selectedQty > selectedColorObj.stock && selectedColorObj.stock > 0) {
         selectedQty = selectedColorObj.stock;
@@ -422,9 +1022,15 @@ document.addEventListener("DOMContentLoaded", () => {
     // Event pilih warna -> ganti foto, warna aktif & stok warna tersebut
     colorDots.forEach((dot, idx) => {
       const colorData = currentProd.colors[idx];
-      if (!colorData) return;
+      if (!colorData) {
+        dot.hidden = true;
+        return;
+      }
+      dot.classList.remove("color-black", "color-pink", "color-orange", "color-green", "color-blue", "color-white", "color-burgundy", "color-glacier", "color-silver");
+      dot.classList.add(colorData.className);
       dot.style.background = colorData.hex;
       dot.title = colorData.label;
+      dot.setAttribute("aria-label", colorData.label);
 
       dot.addEventListener("click", () => {
         colorDots.forEach((d) => d.classList.remove("active"));
@@ -432,10 +1038,17 @@ document.addEventListener("DOMContentLoaded", () => {
         selectedColorObj = colorData;
         selectedQty = 1;
         if (colorLabelEl) colorLabelEl.innerHTML = `Color: <strong style="color:#f2852e;">${colorData.label}</strong>`;
-        if (mainImgEl && colorData.img) mainImgEl.src = colorData.img;
+        renderDetailColorGallery(colorData);
         window.refreshDetailStockUI();
       });
     });
+
+    if (currentProd.comingSoon) {
+      stockBar.querySelector(".detail-qty-control").hidden = true;
+      stockBar.classList.add("detail-stock-bar--coming-soon");
+      if (addCartBtn) addCartBtn.disabled = true;
+      if (buyNowBtn) buyNowBtn.hidden = true;
+    }
 
     // Set label warna awal
     if (colorLabelEl) colorLabelEl.innerHTML = `Color: <strong style="color:#f2852e;">${selectedColorObj.label}</strong>`;
@@ -1422,7 +2035,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // Terapkan Cinematic Scroll Reveal dengan jeda berurutan lebih santai (120ms)
   const revealTargets = document.querySelectorAll(
-    ".hero, .page-hero, .benefit, .product-card, .catalog-card, .trade-in, .story-content, .story-visual, .stat-item, .channel-card, .contact-form-card, .faq-section, .detail-gallery, .detail-product-info, .review-card, .related-card"
+    ".hero, .page-hero, .benefit, .product-card, .catalog-card, .trade-in, .story-content, .story-visual, .stat-item, .channel-card, .contact-form-card, .faq-section, .detail-gallery, .detail-product-info, .review-card, .related-card, .team-members-section"
   );
 
   revealTargets.forEach((el, idx) => {
@@ -1442,6 +2055,277 @@ document.addEventListener("DOMContentLoaded", () => {
     { threshold: 0.08, rootMargin: "0px 0px -30px 0px" }
   );
   revealTargets.forEach((el) => revealObserver.observe(el));
+
+  const teamSection = document.querySelector("[data-team-members]");
+  if (teamSection) {
+    const teamStage = teamSection.querySelector("[data-team-stage]");
+    const teamCopy = teamSection.querySelector(".team-copy");
+    const teamIntro = teamSection.querySelector("[data-team-intro]");
+    const teamProfile = teamSection.querySelector("[data-team-profile]");
+    const teamName = teamSection.querySelector("[data-team-name]");
+    const teamNim = teamSection.querySelector("[data-team-nim]");
+    const teamRole = teamSection.querySelector("[data-team-role]");
+    const teamContribution = teamSection.querySelector("[data-team-contribution]");
+    const teamPhotos = [...teamSection.querySelectorAll("[data-team-photo]")];
+    const teamNameButtons = [...teamSection.querySelectorAll("[data-team-select]")];
+    const teamMembers = {
+      bagas: {
+        name: "Bagas Aji Amrullah",
+        nim: "2607421013",
+        role: "Front-End Developer",
+        contribution: "Coding halaman dan interaksi website."
+      },
+      haidar: {
+        name: "Haidar Daffa Putrana Baban",
+        nim: "2607421049",
+        role: "UI/UX Designer",
+        contribution: "Merancang desain antarmuka di Figma."
+      },
+      fahmy: {
+        name: "Muhammad Fahmy Akmal",
+        nim: "2607421053",
+        role: "Front-End Developer",
+        contribution: "Mengembangkan katalog dan detail produk."
+      },
+      reviera: {
+        name: "Reviera Isnain Hudzaif",
+        nim: "2607421047",
+        role: "QA/QC Tester",
+        contribution: "Menguji fungsi website dan tampilannya di berbagai ukuran layar."
+      },
+      syifa: {
+        name: "Syifa Azzahra",
+        nim: "2607421055",
+        role: "Asset & Content Curator + Dokumentasi",
+        contribution: "Mengkurasi aset dan konten, serta menyusun PPT dan laporan."
+      }
+    };
+    const orbitLanes = [-0.74, -0.37, 0, 0.37, 0.74];
+    const photoOrbit = teamPhotos.map((photo) => ({
+      photo,
+      phase: 0,
+      speed: 0,
+      lane: 0,
+      radiusScale: 1,
+      bobPhase: 0,
+      bobAmplitude: 0,
+      x: null,
+      y: null,
+      z: 0,
+      scale: 1,
+      rotation: 0
+    }));
+    const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let selectedTeamMember = null;
+    let hoveredTeamMember = null;
+    let hoverCooldownUntil = 0;
+    let renderedTeamContent = null;
+    let orbitStartedAt = performance.now();
+    let lastOrbitFrameAt = orbitStartedAt;
+
+    function resetTeamOrbit() {
+      const lanes = [...orbitLanes];
+
+      for (let index = lanes.length - 1; index > 0; index -= 1) {
+        const randomIndex = Math.floor(Math.random() * (index + 1));
+        [lanes[index], lanes[randomIndex]] = [lanes[randomIndex], lanes[index]];
+      }
+
+      photoOrbit.forEach((state, index) => {
+        state.phase = Math.random() * Math.PI * 2;
+        state.speed = 0.52 + Math.random() * 0.36;
+        state.lane = lanes[index];
+        state.radiusScale = 0.92 + Math.random() * 0.16;
+        state.bobPhase = Math.random() * Math.PI * 2;
+        state.bobAmplitude = 8 + Math.random() * 13;
+      });
+
+      orbitStartedAt = performance.now();
+      lastOrbitFrameAt = orbitStartedAt;
+    }
+
+    function updateTeamPhotos(timestamp) {
+      const stageWidth = teamStage.clientWidth;
+      const stageHeight = teamStage.clientHeight;
+      const photoWidth = teamPhotos[0].offsetWidth;
+      const radiusX = Math.max(0, Math.min(stageWidth * 0.34, (stageWidth - photoWidth) / 2 - 12));
+      const radiusY = stageHeight * 0.32;
+      const depthRange = Math.min(145, stageHeight * 0.25);
+      const elapsed = prefersReducedMotion ? 0 : (timestamp - orbitStartedAt) / 1000;
+      const delta = Math.min(Math.max((timestamp - lastOrbitFrameAt) / 1000, 0), 0.05);
+      const positionEasing = prefersReducedMotion ? 1 : 1 - Math.exp(-delta * 4);
+      const depthEasing = prefersReducedMotion ? 1 : 1 - Math.exp(-delta * 2.6);
+      const focusedMember = hoveredTeamMember || selectedTeamMember;
+
+      photoOrbit.forEach((state) => {
+        const laneProgress = (state.lane + 0.74) / 1.48;
+        const angle = state.phase + elapsed * state.speed;
+        const depthRatio = Math.sin(angle);
+        const targetZ = depthRatio * depthRange;
+        const radius = radiusX * (0.42 + laneProgress * 0.58) * state.radiusScale;
+        let targetX = Math.cos(angle) * radius;
+        let targetY = state.lane * radiusY + Math.sin(angle * 1.35 + state.bobPhase) * state.bobAmplitude;
+        let targetScale = 0.84 + ((depthRatio + 1) / 2) * 0.2;
+        let targetRotation = Math.sin(angle * 0.7 + state.bobPhase) * 7;
+        let targetDepth = targetZ;
+        const isFocused = state.photo.dataset.teamPhoto === focusedMember;
+
+        if (isFocused) {
+          targetX = 0;
+          targetY = 0;
+          targetDepth = depthRange * 0.72;
+          targetScale = 1.08;
+          targetRotation = 0;
+        }
+
+        if (state.x === null) {
+          state.x = targetX;
+          state.y = targetY;
+          state.z = targetDepth;
+          state.scale = targetScale;
+          state.rotation = targetRotation;
+        } else {
+          state.x += (targetX - state.x) * positionEasing;
+          state.y += (targetY - state.y) * positionEasing;
+          state.z += (targetDepth - state.z) * depthEasing;
+          state.scale += (targetScale - state.scale) * depthEasing;
+          state.rotation += (targetRotation - state.rotation) * positionEasing;
+        }
+
+        const depthOpacity = 0.62 + ((state.z / depthRange + 1) / 2) * 0.38;
+        state.photo.style.left = `calc(50% + ${state.x.toFixed(2)}px)`;
+        state.photo.style.top = `calc(50% + ${state.y.toFixed(2)}px)`;
+        state.photo.style.transform = `translate3d(-50%, -50%, ${state.z.toFixed(2)}px) rotateZ(${state.rotation.toFixed(2)}deg) scale(${state.scale.toFixed(3)})`;
+        state.photo.style.zIndex = isFocused ? "500" : String(Math.round(100 + state.z));
+        state.photo.style.opacity = isFocused ? "1" : (focusedMember ? "0.24" : depthOpacity.toFixed(2));
+      });
+
+      lastOrbitFrameAt = timestamp;
+    }
+
+    function animateTeamPhotos(timestamp) {
+      updateTeamPhotos(timestamp);
+      if (!prefersReducedMotion) {
+        window.requestAnimationFrame(animateTeamPhotos);
+      }
+    }
+
+    function renderTeamMembers() {
+      const focusedMember = hoveredTeamMember || selectedTeamMember;
+      const nextTeamContent = selectedTeamMember || null;
+      teamStage.classList.toggle("has-focus", Boolean(focusedMember));
+
+      teamPhotos.forEach((photo) => {
+        const isFocused = photo.dataset.teamPhoto === focusedMember;
+        photo.classList.toggle("is-focused", isFocused);
+        photo.classList.toggle("is-dimmed", Boolean(focusedMember) && !isFocused);
+      });
+
+      teamNameButtons.forEach((button) => {
+        button.setAttribute("aria-pressed", String(button.dataset.teamSelect === selectedTeamMember));
+      });
+
+      if (selectedTeamMember) {
+        const member = teamMembers[selectedTeamMember];
+        teamName.textContent = member.name;
+        teamNim.textContent = member.nim;
+        teamRole.textContent = member.role;
+        teamContribution.textContent = member.contribution;
+        teamIntro.hidden = true;
+        teamProfile.hidden = false;
+      } else {
+        teamIntro.hidden = false;
+        teamProfile.hidden = true;
+      }
+
+      if (renderedTeamContent !== nextTeamContent) {
+        teamCopy.classList.remove("is-content-changing");
+        void teamCopy.offsetWidth;
+        teamCopy.classList.add("is-content-changing");
+        renderedTeamContent = nextTeamContent;
+      }
+
+      if (prefersReducedMotion) {
+        updateTeamPhotos(performance.now());
+      }
+    }
+
+    function selectTeamMember(memberId) {
+      if (!teamMembers[memberId]) return;
+      selectedTeamMember = memberId;
+      hoveredTeamMember = null;
+      renderTeamMembers();
+    }
+
+    function resetTeamSelection() {
+      selectedTeamMember = null;
+      hoveredTeamMember = null;
+      hoverCooldownUntil = performance.now() + 2000;
+      resetTeamOrbit();
+      renderTeamMembers();
+    }
+
+    teamPhotos.forEach((photo) => {
+      const memberId = photo.dataset.teamPhoto;
+      photo.addEventListener("focus", () => {
+        if (!selectedTeamMember && performance.now() >= hoverCooldownUntil) {
+          hoveredTeamMember = memberId;
+          renderTeamMembers();
+        }
+      });
+      photo.addEventListener("click", () => {
+        if (selectedTeamMember === memberId) {
+          resetTeamSelection();
+        } else {
+          selectTeamMember(memberId);
+        }
+      });
+    });
+
+    teamStage.addEventListener("pointermove", (event) => {
+      if (
+        (event.pointerType === "mouse" || event.pointerType === "pen")
+        && !selectedTeamMember
+        && !hoveredTeamMember
+        && performance.now() >= hoverCooldownUntil
+      ) {
+        const photo = event.target.closest("[data-team-photo]");
+        if (photo) {
+          hoveredTeamMember = photo.dataset.teamPhoto;
+          renderTeamMembers();
+        }
+      }
+    });
+    teamStage.addEventListener("pointerleave", (event) => {
+      if (event.pointerType === "mouse" || event.pointerType === "pen") {
+        hoveredTeamMember = null;
+        renderTeamMembers();
+      }
+    });
+    teamStage.addEventListener("focusout", (event) => {
+      if (!teamStage.contains(event.relatedTarget)) {
+        hoveredTeamMember = null;
+        renderTeamMembers();
+      }
+    });
+    teamNameButtons.forEach((button) => {
+      button.addEventListener("click", () => selectTeamMember(button.dataset.teamSelect));
+    });
+    teamCopy.addEventListener("animationend", (event) => {
+      if (event.target === teamCopy) {
+        teamCopy.classList.remove("is-content-changing");
+      }
+    });
+    teamSection.querySelector("[data-team-return]").addEventListener("click", resetTeamSelection);
+
+    resetTeamOrbit();
+    renderTeamMembers();
+    if (!prefersReducedMotion) {
+      window.requestAnimationFrame(animateTeamPhotos);
+    } else {
+      window.addEventListener("resize", () => updateTeamPhotos(performance.now()), { passive: true });
+    }
+  }
 
   // Efek 3D Tilt Halus pada Kartu Katalog & Produk saat kursor bergerak
   document.querySelectorAll(".catalog-card, .product-card, .related-card").forEach((card) => {

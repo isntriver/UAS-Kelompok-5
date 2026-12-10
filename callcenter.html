@@ -13,12 +13,13 @@
     <style>
         .cc-grid-main {
             display: grid;
-            grid-template-columns: 1fr 1fr;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
             gap: 2rem;
             margin-bottom: 3.5rem;
             align-items: start;
         }
         .cc-card {
+            min-width: 0;
             background: #f5f5f7;
             padding: 2.25rem;
             border-radius: 26px;
@@ -56,6 +57,7 @@
         }
         .track-input-row input {
             flex: 1;
+            min-width: 0;
             padding: 0.85rem 1.1rem;
             border-radius: 14px;
             border: 1px solid #d2d2d7;
@@ -128,16 +130,20 @@
             grid-template-columns: 1.1fr 0.9fr;
             gap: 2rem;
             align-items: center;
+            scroll-margin-top: 1.5rem;
         }
+        .tradein-box > * { min-width: 0; }
         .tradein-box h2 { font-size: 1.7rem; margin-bottom: 0.5rem; }
         .tradein-box p { color: #a1a1a6; font-size: 0.95rem; line-height: 1.6; }
         .tradein-controls {
             display: grid;
-            grid-template-columns: 1fr 1fr;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
             gap: 0.75rem;
             margin-top: 1.25rem;
         }
         .tradein-controls select {
+            min-width: 0;
+            width: 100%;
             padding: 0.8rem 1rem;
             border-radius: 12px;
             border: 1px solid #3a3a3c;
@@ -166,7 +172,7 @@
             margin-bottom: 1rem;
         }
         @media (max-width: 900px) {
-            .cc-grid-main, .tradein-box, .tradein-controls { grid-template-columns: 1fr; }
+            .cc-grid-main, .tradein-box, .tradein-controls { grid-template-columns: minmax(0, 1fr); }
         }
     </style>
 </head>
@@ -280,7 +286,7 @@
                 </div>
 
                 <!-- 3. KALKULATOR ESTIMASI EASY TRADE-IN -->
-                <div class="tradein-box">
+                <div class="tradein-box" id="tradein-estimator">
                     <div>
                         <span class="cc-pill orange">EASY TRADE-IN ESTIMATOR</span>
                         <h2>Tukar Tambah iPhone Lamamu</h2>
