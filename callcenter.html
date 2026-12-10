@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Call Center | Asterio</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&family=Science+Gothic:wght@100..900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="pages.css">
+    <script src="script.js" defer></script>
+    <style>
+        .cc-grid-main {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 2rem;
+            margin-bottom: 3.5rem;
+            align-items: start;
+        }
+        .cc-card {
+            background: #f5f5f7;
+            padding: 2.25rem;
+            border-radius: 26px;
+            border: 1px solid rgba(0, 0, 0, 0.04);
+        }
+        .cc-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.4rem;
+            font-size: 0.75rem;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            padding: 0.35rem 0.85rem;
+            border-radius: 999px;
+            margin-bottom: 0.85rem;
+        }
+        .cc-pill.orange { background: #fff7f0; color: #f2852e; }
+        .cc-pill.dark { background: #111111; color: #ffffff; }
+        .cc-card h2 {
+            font-size: 1.55rem;
+            font-weight: 700;
+            margin-bottom: 0.45rem;
+            color: #111111;
+        }
+        .cc-card > p {
+            color: #6e6e73;
+            font-size: 0.94rem;
+            line-height: 1.55;
+            margin-bottom: 1.4rem;
+        }
+        .track-input-row {
+            display: flex;
+            gap: 0.65rem;
+            margin-bottom: 0.85rem;
+        }
+        .track-input-row input {
+            flex: 1;
+            padding: 0.85rem 1.1rem;
+            border-radius: 14px;
+            border: 1px solid #d2d2d7;
+            background: #ffffff;
+            font-family: inherit;
+            font-size: 0.95rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            outline: none;
+        }
+        .track-input-row input:focus { border-color: #f2852e; }
+        .quick-order-chips {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.45rem;
+            margin-bottom: 1.15rem;
+        }
+        .quick-chip {
+            background: #ffffff;
+            border: 1px solid #d2d2d7;
+            color: #111;
+            padding: 0.32rem 0.75rem;
+            border-radius: 999px;
+            font-size: 0.78rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        .quick-chip:hover {
+            border-color: #f2852e;
+            color: #f2852e;
+        }
+        .track-result-box {
+            background: #ffffff;
+            border-radius: 18px;
+            padding: 1.35rem;
+            border: 1px solid #e5e5ea;
+        }
+        .track-stepper {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 0.4rem;
+            margin: 1.1rem 0 1.25rem;
+        }
+        .track-step {
+            text-align: center;
+            font-size: 0.72rem;
+            color: #8e8e93;
+            font-weight: 600;
+        }
+        .track-step .bar {
+            height: 6px;
+            border-radius: 999px;
+            background: #e5e5ea;
+            margin-bottom: 0.4rem;
+        }
+        .track-step.done { color: #f2852e; }
+        .track-step.done .bar { background: #f2852e; }
+        .track-step.canceled { color: #c62828; }
+        .track-step.canceled .bar { background: #c62828; }
+
+        /* Trade-In Estimator */
+        .tradein-box {
+            background: #141416;
+            color: #ffffff;
+            border-radius: 26px;
+            padding: 2.25rem;
+            margin-bottom: 3.5rem;
+            display: grid;
+            grid-template-columns: 1.1fr 0.9fr;
+            gap: 2rem;
+            align-items: center;
+        }
+        .tradein-box h2 { font-size: 1.7rem; margin-bottom: 0.5rem; }
+        .tradein-box p { color: #a1a1a6; font-size: 0.95rem; line-height: 1.6; }
+        .tradein-controls {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 0.75rem;
+            margin-top: 1.25rem;
+        }
+        .tradein-controls select {
+            padding: 0.8rem 1rem;
+            border-radius: 12px;
+            border: 1px solid #3a3a3c;
+            background: #2c2c2e;
+            color: #ffffff;
+            font-family: inherit;
+            font-size: 0.9rem;
+        }
+        .tradein-quote {
+            background: #1c1c1e;
+            border: 1px solid #2c2c2e;
+            border-radius: 20px;
+            padding: 1.6rem;
+            text-align: center;
+        }
+        .tradein-quote span {
+            display: block;
+            font-size: 0.8rem;
+            color: #a1a1a6;
+            margin-bottom: 0.35rem;
+        }
+        .tradein-quote strong {
+            display: block;
+            font-size: 1.9rem;
+            color: #f2852e;
+            margin-bottom: 1rem;
+        }
+        @media (max-width: 900px) {
+            .cc-grid-main, .tradein-box, .tradein-controls { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <header class="site-header">
+        <div class="header-inner">
+            <a class="brand" href="index.html" aria-label="Asterio home"><img class="brand-logo" src="assets/asterio-logo.png" alt="ASTERIO"></a>
+
+            <nav class="main-nav" aria-label="Main navigation">
+                <a href="index.html">Home</a>
+                <a href="about.html">About</a>
+                <a href="catalog.html">Catalog</a>
+                <a href="callcenter.html" class="active">Call Center</a>
+            </nav>
+
+            <img class="header-icons" src="assets/header-icons.svg" alt="Search, shopping bag, and account">
+        </div>
+    </header>
+
+    <main>
+        <section class="page-hero">
+            <span class="page-badge">24/7 Customer Care</span>
+            <h1>How Can We <span>Help You Today?</span></h1>
+            <p>Lacak status pesanan secara real-time, hitung estimasi Easy Trade-In, atau kirim tiket bantuan langsung ke tim spesialis ASTERIO.</p>
+        </section>
+
+        <section class="section-block">
+            <div class="page-container">
+                <!-- 3 KANAL BANTUAN LANGSUNG -->
+                <div class="support-channels">
+                    <div class="channel-card">
+                        <div class="channel-icon">💬</div>
+                        <h3>WhatsApp Live Chat</h3>
+                        <p>Respon cepat dalam hitungan menit untuk cek stok & konfirmasi pembayaran.</p>
+                        <a href="https://wa.me/6283870555402?text=Halo%20Tim%20ASTERIO,%20saya%20butuh%20bantuan%20terkait%20produk%20iPhone." target="_blank" rel="noopener" class="btn-outline">+62 838-7055-5402</a>
+                    </div>
+                    <div class="channel-card">
+                        <div class="channel-icon">📞</div>
+                        <h3>Hotline 24/7</h3>
+                        <p>Layanan telepon langsung untuk bantuan darurat pengiriman & garansi resmi.</p>
+                        <a href="tel:+6283870555402" class="btn-outline">1500-889 (ASTERIO Care)</a>
+                    </div>
+                    <div class="channel-card">
+                        <div class="channel-icon">✉️</div>
+                        <h3>Email Support</h3>
+                        <p>Kirim pertanyaan detail, invoice korporat, atau pengajuan klaim IMEI.</p>
+                        <a href="mailto:asterio5@pnj.asterio.ac.id" class="btn-outline">asterio5@pnj.asterio.ac.id</a>
+                    </div>
+                </div>
+
+                <!-- 1. LACAK PESANAN LIVE & 2. TIKET KONTAK FIRESTORE -->
+                <div class="cc-grid-main" id="contactFormSection">
+                    <!-- KIRI: LIVE ORDER TRACKING -->
+                    <div class="cc-card">
+                        <span class="cc-pill orange">● LIVE FIRESTORE TRACKING</span>
+                        <h2>Lacak Pesanan Secara Live</h2>
+                        <p>Masukkan ID Pesanan (contoh: <strong>AST-784539</strong>). Status pesanan akan otomatis diperbarui saat admin mengubah data di Firebase.</p>
+
+                        <div class="track-input-row">
+                            <input type="text" id="liveTrackInput" placeholder="CONTOH: AST-123456">
+                            <button type="button" id="btnStartLiveTrack" class="btn-primary">Lacak</button>
+                        </div>
+
+                        <div id="userOrderChips" class="quick-order-chips"></div>
+                        <div id="liveTrackOutput"></div>
+                    </div>
+
+                    <!-- KANAN: KIRIM TIKET BANTUAN KE FIRESTORE -->
+                    <div class="cc-card">
+                        <span class="cc-pill dark">24/7 TICKET SUPPORT</span>
+                        <h2>Hubungi Tim Spesialis Kami</h2>
+                        <p>Pesanmu langsung tersimpan di database ASTERIO dan bisa diteruskan ke WhatsApp CS dalam sekali klik.</p>
+
+                        <form id="realContactForm">
+                            <div class="form-group">
+                                <label for="contactName">Nama Lengkap</label>
+                                <input type="text" id="contactName" placeholder="Masukkan nama lengkap" required>
+                            </div>
+
+                            <div class="form-group">
+                                <label for="contactEmail">Alamat Email</label>
+                                <input type="email" id="contactEmail" placeholder="contoh@gmail.com" required>
+                            </div>
+
+                            <div class="form-group">
+                                <label for="contactPhone">Nomor WhatsApp</label>
+                                <input type="tel" id="contactPhone" placeholder="0812xxxxxxxx" required>
+                            </div>
+
+                            <div class="form-group">
+                                <label for="contactSubject">Topik Layanan</label>
+                                <select id="contactSubject">
+                                    <option value="Konfirmasi Pembayaran">Konfirmasi Pembayaran</option>
+                                    <option value="Program Easy Trade-In">Program Easy Trade-In</option>
+                                    <option value="Klaim Garansi & IMEI">Klaim Garansi & IMEI</option>
+                                    <option value="Pelacakan Pengiriman">Pelacakan Pengiriman</option>
+                                    <option value="Pertanyaan Produk">Pertanyaan Produk</option>
+                                </select>
+                            </div>
+
+                            <div class="form-group">
+                                <label for="contactMsg">Detail Pesan</label>
+                                <textarea id="contactMsg" rows="3" placeholder="Tuliskan ID pesanan, tipe iPhone, atau kendala yang dialami..." required></textarea>
+                            </div>
+
+                            <button type="submit" id="btnSendContact" class="btn-primary" style="width: 100%;">Kirim Tiket Bantuan</button>
+                        </form>
+
+                        <div id="contactSuccessBox" style="display:none; margin-top:1.1rem;"></div>
+                    </div>
+                </div>
+
+                <!-- 3. KALKULATOR ESTIMASI EASY TRADE-IN -->
+                <div class="tradein-box">
+                    <div>
+                        <span class="cc-pill orange">EASY TRADE-IN ESTIMATOR</span>
+                        <h2>Tukar Tambah iPhone Lamamu</h2>
+                        <p>Cek perkiraan potongan harga langsung untuk upgrade ke seri iPhone 17, iPhone Air, atau iPhone Duo.</p>
+                        <div class="tradein-controls">
+                            <select id="tiModel">
+                                <option value="12500000">iPhone 16 Pro / Pro Max</option>
+                                <option value="9500000">iPhone 16 / 16 Plus</option>
+                                <option value="8500000">iPhone 15 Pro / Pro Max</option>
+                                <option value="6500000">iPhone 15 / 14 Pro</option>
+                                <option value="4500000">iPhone 13 / 14 Series</option>
+                            </select>
+                            <select id="tiCondition">
+                                <option value="1">Mulus & Fullset (Battery Health &gt;85%)</option>
+                                <option value="0.88">Pemakaian Normal (Lecet Halus)</option>
+                                <option value="0.72">Unit Only / Battery Health &lt;80%</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="tradein-quote">
+                        <span>Estimasi Nilai Tukar Tambah</span>
+                        <strong id="tiEstimatedPrice">Rp 12.500.000</strong>
+                        <button type="button" id="btnApplyTradeIn" class="btn-primary" style="width:100%;">Ajukan Trade-In Ini</button>
+                    </div>
+                </div>
+
+                <!-- 4. FAQ ACCORDION -->
+                <div class="faq-section">
+                    <h2>Pertanyaan Umum (FAQ)</h2>
+
+                    <div class="faq-item open">
+                        <button class="faq-question" type="button">
+                            <span>Apakah semua iPhone di ASTERIO bergaransi resmi?</span>
+                            <span>+</span>
+                        </button>
+                        <div class="faq-answer">
+                            Ya, seluruh unit yang dijual di ASTERIO 100% original, segel baru (BNIB), IMEI terdaftar resmi di Kemenperin, dan dilindungi garansi resmi 1 tahun.
+                        </div>
+                    </div>
+
+                    <div class="faq-item">
+                        <button class="faq-question" type="button">
+                            <span>Bagaimana cara melacak status pesanan saya?</span>
+                            <span>+</span>
+                        </button>
+                        <div class="faq-answer">
+                            Cukup masukkan kode ID pesanan berawalan <strong>AST-</strong> pada kolom <em>Lacak Pesanan Secara Live</em> di atas, atau klik langsung chip pesananmu jika sudah login.
+                        </div>
+                    </div>
+
+                    <div class="faq-item">
+                        <button class="faq-question" type="button">
+                            <span>Berapa lama estimasi pengiriman ke luar Jakarta?</span>
+                            <span>+</span>
+                        </button>
+                        <div class="faq-answer">
+                            Untuk wilayah Jabodetabek tersedia layanan Instant/Same-Day Delivery. Untuk luar Jabodetabek memakan waktu 1–3 hari kerja dengan asuransi penuh.
+                        </div>
+                    </div>
+
+                    <div class="faq-item">
+                        <button class="faq-question" type="button">
+                            <span>Apakah tersedia metode pembayaran cicilan?</span>
+                            <span>+</span>
+                        </button>
+                        <div class="faq-answer">
+                            Tersedia cicilan 0% hingga 24 bulan menggunakan kartu kredit bank rekanan maupun layanan paylater terverifikasi.
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <footer class="site-footer" id="site-footer">
+        <div class="footer-left">
+            <div class="footer-brand-block">
+                <a class="brand footer-brand" href="index.html" aria-label="Asterio home"><img class="brand-logo" src="assets/asterio-logo.png" alt="ASTERIO"></a>
+                <p>Your Trusted iPhone Store</p>
+            </div>
+            <p class="footer-copyright">© 2026 ASTERIO. All rights reserved</p>
+        </div>
+
+        <div class="footer-social">
+            <h2>Follow Us</h2>
+            <ul class="social-links" aria-label="ASTERIO on social media">
+                <li class="social-icon social-icon--youtube">
+                    <img src="assets/footer-youtube.svg" alt="YouTube">
+                </li>
+                <li class="social-icon social-icon--facebook">
+                    <img src="assets/footer-facebook-mark.svg" alt="Facebook">
+                </li>
+                <li class="social-icon social-icon--instagram">
+                    <img src="assets/footer-instagram.svg" alt="Instagram">
+                </li>
+            </ul>
+        </div>
+    </footer>
+</body>
+</html>
