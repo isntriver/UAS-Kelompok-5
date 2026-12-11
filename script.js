@@ -996,7 +996,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (selectedColorObj.stock > 0) {
         badge.className = "detail-stock-pill";
         badge.textContent = `Stok (${selectedColorObj.label}): ${selectedColorObj.stock} unit`;
-        if (addCartBtn) { addCartBtn.disabled = false; addCartBtn.style.opacity = "1"; addCartBtn.textContent = "Add to card"; }
+        if (addCartBtn) { addCartBtn.disabled = false; addCartBtn.style.opacity = "1"; addCartBtn.textContent = "Add to cart"; }
         if (buyNowBtn) { buyNowBtn.style.pointerEvents = "auto"; buyNowBtn.style.opacity = "1"; buyNowBtn.textContent = "Buy Now"; }
       } else {
         badge.className = "detail-stock-pill empty";
