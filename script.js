@@ -31,6 +31,450 @@ function initFirebaseDB() {
 }
 initFirebaseDB();
 
+// ============================================================
+// ASTERIO BACKGROUND MUSIC PLAYER
+// ============================================================
+document.addEventListener("DOMContentLoaded", initializeAsterioMusic);
+
+function initializeAsterioMusic() {
+  const tracks = {
+    eta: {
+      title: "ETA",
+      artist: "NewJeans",
+      audio: "assets/music/newjeans-eta.m4a",
+      cover: "assets/music/newjeans-eta.jpg"
+    },
+    dirtyWork: {
+      title: "Dirty Work",
+      artist: "aespa",
+      audio: "assets/music/aespa-dirty-work.m4a",
+      cover: "assets/music/aespa-dirty-work.jpg"
+    },
+    lullaby: {
+      title: "Lullaby",
+      artist: "CORTIS",
+      audio: "assets/music/cortis-lullaby.m4a",
+      cover: "assets/music/cortis-lullaby.jpg"
+    },
+    newTrick: {
+      title: "new trick",
+      artist: "ROSÉ",
+      audio: "assets/music/rose-new-trick.m4a",
+      cover: "assets/music/rose-new-trick.jpg"
+    }
+  };
+  const storageKeys = {
+    started: "asterio-music-started",
+    shouldPlay: "asterio-music-should-play",
+    muted: "asterio-music-muted"
+  };
+
+  function readSessionValue(key) {
+    try {
+      return window.sessionStorage.getItem(key);
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function writeSessionValue(key, value) {
+    try {
+      window.sessionStorage.setItem(key, value);
+    } catch (error) {}
+  }
+
+  function trackForProductId(productId) {
+    if (productId.startsWith("iphone-16")) return "dirtyWork";
+    if (productId.startsWith("iphone-17")) return "lullaby";
+    if (productId.startsWith("iphone-18")) return "newTrick";
+    return "eta";
+  }
+
+  function trackForUrl(url) {
+    if (!/product-detail\.html$/i.test(url.pathname)) return "eta";
+    return trackForProductId(new URLSearchParams(url.search).get("id") || "");
+  }
+
+  const selectedTrackId = trackForUrl(new URL(window.location.href));
+  const selectedTrack = tracks[selectedTrackId];
+  if (!selectedTrack) return;
+  const previousTrackId = readSessionValue("asterio-music-last-track");
+  writeSessionValue("asterio-music-last-track", selectedTrackId);
+  const didTrackChange = previousTrackId && previousTrackId !== selectedTrackId;
+
+  const audio = document.createElement("audio");
+  audio.preload = "metadata";
+  audio.volume = 0;
+  audio.src = selectedTrack.audio;
+
+  const widget = document.createElement("div");
+  widget.className = "asterio-music-widget";
+  widget.innerHTML = `
+    <button class="asterio-music-trigger" type="button" aria-label="Putar musik dan buka pemutar" aria-controls="asterio-music-panel" aria-expanded="false"><span class="asterio-music-icon" aria-hidden="true">▶</span></button>
+    <section class="asterio-music-panel" id="asterio-music-panel" aria-label="Pemutar musik" hidden>
+      <img class="asterio-music-cover" src="${selectedTrack.cover}" alt="${selectedTrack.artist} - ${selectedTrack.title} cover">
+      <div class="asterio-music-info">
+        <span class="asterio-music-eyebrow">NOW PLAYING</span>
+        <strong class="asterio-music-title">${selectedTrack.title}</strong>
+        <span class="asterio-music-artist">${selectedTrack.artist}</span>
+      </div>
+      <div class="asterio-music-controls">
+        <button class="asterio-music-play" type="button" aria-label="Putar musik">▶</button>
+        <button class="asterio-music-mute" type="button" aria-label="Matikan suara" title="Matikan suara"><span class="visually-hidden">Mute</span></button>
+      </div>
+      <p class="asterio-music-status" aria-live="polite"></p>
+    </section>
+  `;
+  const trigger = widget.querySelector(".asterio-music-trigger");
+  const panel = widget.querySelector(".asterio-music-panel");
+  const playButton = widget.querySelector(".asterio-music-play");
+  const muteButton = widget.querySelector(".asterio-music-mute");
+  const status = widget.querySelector(".asterio-music-status");
+  const gate = document.createElement("div");
+  gate.className = "asterio-music-gate";
+  gate.setAttribute("role", "dialog");
+  gate.setAttribute("aria-modal", "true");
+  gate.setAttribute("aria-label", "Mulai musik Asterio");
+  gate.innerHTML = `
+    <button class="asterio-music-entry" type="button" aria-label="Masuk ke Asterio dan mulai musik">
+      <span class="asterio-music-mark"><img src="assets/asterio-logo.png" alt=""></span>
+      <span class="asterio-music-entry-title">Masuk ke Asterio</span>
+      <span class="asterio-music-entry-caption">Sentuh untuk mulai menjelajah</span>
+    </button>
+  `;
+  const entryButton = gate.querySelector(".asterio-music-entry");
+
+  document.body.append(audio, widget);
+
+  let activeTrackId = selectedTrackId;
+  let closePanelTimer = 0;
+  let panelAnimationTimer = 0;
+  let volumeFadeFrame = 0;
+  let lastPositionSaveAt = 0;
+  let audioContext = null;
+  let audioGain = null;
+  const targetMusicVolume = 0.08;
+  const positionKey = (trackId) => `asterio-music-position-${trackId}`;
+
+  function prepareAudioOutput() {
+    const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextConstructor) {
+      audio.volume = 0;
+      return;
+    }
+
+    if (!audioGain) {
+      try {
+        audioContext = new AudioContextConstructor();
+        const source = audioContext.createMediaElementSource(audio);
+        audioGain = audioContext.createGain();
+        audioGain.gain.value = 0;
+        source.connect(audioGain);
+        audioGain.connect(audioContext.destination);
+        audio.volume = 1;
+      } catch (error) {
+        audioContext = null;
+        audioGain = null;
+        audio.volume = 0;
+        return;
+      }
+    }
+
+    if (audioContext.state === "suspended") {
+      const resumeRequest = audioContext.resume();
+      if (resumeRequest && typeof resumeRequest.catch === "function") {
+        resumeRequest.catch(() => {
+          status.textContent = "Tekan Play untuk mengaktifkan musik.";
+          setPanelVisible(true, false);
+        });
+      }
+    }
+  }
+
+  function fadeAudioTo(targetVolume, duration, onComplete) {
+    window.cancelAnimationFrame(volumeFadeFrame);
+    const startingVolume = audioGain ? audioGain.gain.value : audio.volume;
+    const startTime = performance.now();
+    const fadeDuration = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : duration;
+
+    function step(timestamp) {
+      const progress = fadeDuration === 0 ? 1 : Math.min((timestamp - startTime) / fadeDuration, 1);
+      const volume = startingVolume + (targetVolume - startingVolume) * progress;
+      if (audioGain) {
+        audioGain.gain.value = volume;
+      } else {
+        audio.volume = volume;
+      }
+      if (progress < 1) {
+        volumeFadeFrame = window.requestAnimationFrame(step);
+      } else if (onComplete) {
+        onComplete();
+      }
+    }
+
+    volumeFadeFrame = window.requestAnimationFrame(step);
+  }
+
+  function updatePlaybackControls() {
+    const isPlaying = !audio.paused && !audio.ended;
+    widget.querySelector(".asterio-music-icon").textContent = isPlaying ? "Ⅱ" : "▶";
+    playButton.textContent = isPlaying ? "Ⅱ" : "▶";
+    playButton.setAttribute("aria-label", isPlaying ? "Jeda musik" : "Putar musik");
+    trigger.setAttribute("aria-label", isPlaying ? "Jeda musik dan buka pemutar" : "Putar musik dan buka pemutar");
+    trigger.classList.toggle("is-playing", isPlaying);
+  }
+
+  function positionHeaderMusicPanel() {
+    if (panel.hidden) return;
+    if (!widget.classList.contains("is-in-header") || window.innerWidth > 1100) {
+      resetHeaderMusicPanelPosition();
+      return;
+    }
+
+    const triggerRect = trigger.getBoundingClientRect();
+    panel.style.position = "fixed";
+    panel.style.width = "138px";
+    panel.style.right = "auto";
+    panel.style.top = `${triggerRect.bottom + 14}px`;
+    panel.style.transformOrigin = "center top";
+    const panelWidth = panel.offsetWidth;
+    const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+    panel.style.left = `${Math.max(16, (viewportWidth - panelWidth) / 2)}px`;
+  }
+
+  function resetHeaderMusicPanelPosition() {
+    panel.style.position = "";
+    panel.style.left = "";
+    panel.style.right = "";
+    panel.style.top = "";
+    panel.style.transformOrigin = "";
+    panel.style.width = "";
+  }
+
+  function setPanelVisible(visible, temporary) {
+    window.clearTimeout(closePanelTimer);
+    window.clearTimeout(panelAnimationTimer);
+    if (!visible) {
+      closeMusicPanel();
+      return;
+    }
+
+    panel.hidden = false;
+    positionHeaderMusicPanel();
+    panel.classList.remove("is-closing", "is-opening");
+    void panel.offsetWidth;
+    panel.classList.add("is-opening");
+    trigger.setAttribute("aria-expanded", "true");
+    if (temporary) {
+      closePanelTimer = window.setTimeout(closeMusicPanel, 3000);
+    }
+  }
+
+  function closeMusicPanel() {
+    window.clearTimeout(closePanelTimer);
+    if (panel.hidden) return;
+    panel.classList.remove("is-opening");
+    trigger.setAttribute("aria-expanded", "false");
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      panel.hidden = true;
+      panel.classList.remove("is-closing");
+      return;
+    }
+    panel.classList.add("is-closing");
+    window.clearTimeout(panelAnimationTimer);
+    panelAnimationTimer = window.setTimeout(() => {
+      if (panel.classList.contains("is-closing")) {
+        panel.hidden = true;
+        panel.classList.remove("is-closing");
+      }
+    }, 420);
+  }
+
+  function restartPanelCollapseTimer() {
+    if (!panel.hidden) {
+      window.clearTimeout(closePanelTimer);
+      closePanelTimer = window.setTimeout(closeMusicPanel, 3000);
+    }
+  }
+
+  function saveTrackPosition(force) {
+    if (audio.readyState === 0 || !Number.isFinite(audio.currentTime)) return;
+    const now = Date.now();
+    if (!force && now - lastPositionSaveAt < 1000) return;
+    writeSessionValue(positionKey(activeTrackId), String(audio.currentTime));
+    lastPositionSaveAt = now;
+  }
+
+  function restoreTrackPosition() {
+    const savedPosition = Number(readSessionValue(positionKey(activeTrackId)));
+    if (!Number.isFinite(savedPosition) || savedPosition <= 0) return;
+    const lastSeekablePosition = Number.isFinite(audio.duration) ? Math.max(0, audio.duration - 1) : savedPosition;
+    audio.currentTime = Math.min(savedPosition, lastSeekablePosition);
+  }
+
+  function handlePlaybackError(error) {
+    if (error && error.name === "NotAllowedError") {
+      status.textContent = "Tekan Play untuk melanjutkan musik.";
+    } else {
+      status.textContent = "Musik tidak dapat diputar. Coba tekan Play lagi.";
+    }
+    updatePlaybackControls();
+    setPanelVisible(true, false);
+  }
+
+  function startPlayback() {
+    writeSessionValue(storageKeys.shouldPlay, "true");
+    status.textContent = "";
+    prepareAudioOutput();
+    const playRequest = audio.play();
+    if (playRequest && typeof playRequest.then === "function") {
+      playRequest.then(() => fadeAudioTo(targetMusicVolume, 420)).catch(handlePlaybackError);
+    } else {
+      fadeAudioTo(targetMusicVolume, 420);
+    }
+  }
+
+  function setMuteState(isMuted) {
+    audio.muted = isMuted;
+    writeSessionValue(storageKeys.muted, String(isMuted));
+    const accessibleLabel = isMuted ? "Nyalakan suara" : "Matikan suara";
+    const icon = isMuted
+      ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z" fill="currentColor"/><path d="m16 9 5 6m0-6-5 6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/></svg>'
+      : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z" fill="currentColor"/><path d="M15.5 8.5a5 5 0 0 1 0 7m2.5-9a9 9 0 0 1 0 11" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/></svg>';
+    muteButton.innerHTML = `${icon}<span class="visually-hidden">${accessibleLabel}</span>`;
+    muteButton.setAttribute("aria-label", accessibleLabel);
+    muteButton.title = accessibleLabel;
+  }
+
+  function saveStateBeforeLeaving() {
+    saveTrackPosition(true);
+    writeSessionValue(storageKeys.shouldPlay, String(!audio.paused && !audio.ended));
+  }
+
+  audio.addEventListener("loadedmetadata", restoreTrackPosition);
+  audio.addEventListener("timeupdate", () => saveTrackPosition(false));
+  audio.addEventListener("play", updatePlaybackControls);
+  audio.addEventListener("pause", updatePlaybackControls);
+  audio.addEventListener("ended", () => {
+    writeSessionValue(storageKeys.shouldPlay, "false");
+    writeSessionValue(positionKey(activeTrackId), "0");
+    updatePlaybackControls();
+  });
+  panel.addEventListener("animationend", (event) => {
+    if (event.target !== panel) return;
+    if (event.animationName === "asterioMusicGenieOut") {
+      panel.classList.remove("is-opening");
+    } else if (event.animationName === "asterioMusicGenieIn") {
+      window.clearTimeout(panelAnimationTimer);
+      panel.hidden = true;
+      panel.classList.remove("is-closing");
+    }
+  });
+  panel.addEventListener("pointerdown", restartPanelCollapseTimer);
+  panel.addEventListener("keydown", restartPanelCollapseTimer);
+  window.addEventListener("pagehide", saveStateBeforeLeaving);
+
+  trigger.addEventListener("click", () => {
+    setPanelVisible(true, true);
+    if (audio.paused) {
+      startPlayback();
+    } else {
+      audio.pause();
+      writeSessionValue(storageKeys.shouldPlay, "false");
+      status.textContent = "";
+    }
+  });
+  playButton.addEventListener("click", () => {
+    if (audio.paused) {
+      startPlayback();
+    } else {
+      audio.pause();
+      writeSessionValue(storageKeys.shouldPlay, "false");
+      status.textContent = "";
+    }
+  });
+  muteButton.addEventListener("click", () => setMuteState(!audio.muted));
+  entryButton.addEventListener("click", () => {
+    writeSessionValue(storageKeys.started, "true");
+    gate.classList.add("is-closing");
+    setPanelVisible(true, true);
+    startPlayback();
+    window.setTimeout(() => gate.remove(), 420);
+  });
+
+  const header = document.querySelector(".site-header");
+  const headerInner = header && header.querySelector(".header-inner");
+  function updateMusicControlPlacement() {
+    if (!headerInner) return;
+    const headerRect = header.getBoundingClientRect();
+    const headerIsVisible = headerRect.bottom > 48 && headerRect.top < window.innerHeight;
+    if (headerIsVisible && widget.parentElement !== headerInner) {
+      headerInner.append(widget);
+      widget.classList.remove("is-floating");
+      widget.classList.add("is-in-header");
+    } else if (!headerIsVisible && widget.parentElement === headerInner) {
+      document.body.append(widget);
+      widget.classList.remove("is-in-header");
+      widget.classList.add("is-floating");
+      resetHeaderMusicPanelPosition();
+    }
+    positionHeaderMusicPanel();
+  }
+
+  if (headerInner) {
+    window.addEventListener("scroll", updateMusicControlPlacement, { passive: true });
+    window.addEventListener("resize", updateMusicControlPlacement, { passive: true });
+    updateMusicControlPlacement();
+  }
+
+  document.addEventListener("click", (event) => {
+    if (
+      event.defaultPrevented
+      || event.button !== 0
+      || event.metaKey
+      || event.ctrlKey
+      || event.shiftKey
+      || event.altKey
+      || !(event.target instanceof Element)
+    ) return;
+    const link = event.target.closest("a[href]");
+    if (!link || link.target === "_blank" || link.hasAttribute("download")) return;
+    const destination = new URL(link.href, window.location.href);
+    const currentDirectory = window.location.pathname.slice(0, window.location.pathname.lastIndexOf("/") + 1);
+    if (
+      destination.protocol !== window.location.protocol
+      || destination.host !== window.location.host
+      || !destination.pathname.startsWith(currentDirectory)
+      || !/\.html$/i.test(destination.pathname)
+      || (destination.pathname === window.location.pathname && destination.search === window.location.search)
+    ) return;
+
+    event.preventDefault();
+    saveTrackPosition(true);
+    const shouldKeepPlaying = !audio.paused && !audio.ended;
+    writeSessionValue(storageKeys.shouldPlay, String(shouldKeepPlaying));
+    const navigateToPage = () => window.location.assign(destination.href);
+    if (shouldKeepPlaying) {
+      fadeAudioTo(0, 260, navigateToPage);
+    } else {
+      navigateToPage();
+    }
+  }, true);
+
+  const isMuted = readSessionValue(storageKeys.muted) === "true";
+  setMuteState(isMuted);
+  updatePlaybackControls();
+
+  if (readSessionValue(storageKeys.started) !== "true") {
+    document.body.append(gate);
+  } else {
+    if (didTrackChange) setPanelVisible(true, true);
+    if (readSessionValue(storageKeys.shouldPlay) !== "false") {
+      startPlayback();
+    }
+  }
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   // 1. INJECT CSS UI (DRAWER KERANJANG, CHECKOUT, PROFIL & KONTROL STOK)
   const style = document.createElement("style");
@@ -130,7 +574,7 @@ document.addEventListener("DOMContentLoaded", () => {
   `;
   document.head.appendChild(style);
 
-  // 2. DATABASE PRODUK & STOK PER WARNA (SESUAI product-detail.html)
+  // 2. DATABASE PRODUK & STOK PER WARNA (DARI UPDATE TERBARU + IPHONE 18 PRO)
   const catalogDB = {
     "iphone-17": {
       id: "iphone-17",
@@ -141,10 +585,10 @@ document.addEventListener("DOMContentLoaded", () => {
         { label: "512GB", extra: 2500000 }
       ],
       colors: [
-        { key: "Black", label: "Midnight Black", className: "color-black", hex: "#0f0f0f", stock: 15, img: "assets/iphone-17-figma-4.png" },
-        { key: "Pink", label: "Soft Pink", className: "color-pink", hex: "#efb2c1", stock: 12, img: "assets/iphone-17-figma-1.png" },
-        { key: "Green", label: "Sage Green", className: "color-green", hex: "#a8b99d", stock: 18, img: "assets/iphone-17-figma-0.png" },
-        { key: "Blue", label: "Mist Blue", className: "color-blue", hex: "#d5d8e8", stock: 10, img: "assets/iphone-17-figma-2.png" }
+        { key: "Black", label: "Black", className: "color-black", hex: "#242426", stock: 15, img: "assets/iphone-17-black.webp" },
+        { key: "Mist Blue", label: "Mist Blue", className: "color-blue", hex: "#b9c9e2", stock: 10, img: "assets/iphone-17-mist-blue.webp" },
+        { key: "Sage Green", label: "Sage Green", className: "color-green", hex: "#c5d0aa", stock: 18, img: "assets/iphone-17-sage.webp" },
+        { key: "White", label: "White", className: "color-white", hex: "#f4f4f2", stock: 12, img: "assets/iphone-17-white.webp" }
       ]
     },
     "iphone-air": {
@@ -157,10 +601,7 @@ document.addEventListener("DOMContentLoaded", () => {
         { label: "1TB", extra: 5000000 }
       ],
       colors: [
-        { key: "Black", label: "Space Black", className: "color-black", hex: "#0f0f0f", stock: 10, img: "assets/iphone-air-figma-3.png" },
-        { key: "Pink", label: "Light Gold", className: "color-pink", hex: "#efb2c1", stock: 9, img: "assets/iphone-air-figma-1.png" },
-        { key: "Green", label: "Cloud White", className: "color-green", hex: "#a8b99d", stock: 14, img: "assets/iphone-air-figma-2.png" },
-        { key: "Blue", label: "Sky Blue", className: "color-blue", hex: "#d5d8e8", stock: 12, img: "assets/iphone-air-figma-0.png" }
+        { key: "Sky Blue", label: "Sky Blue", className: "color-blue", hex: "#c5d9ec", stock: 12, img: "assets/iphone-air-figma-0.png" }
       ]
     },
     "iphone-duo": {
@@ -174,10 +615,21 @@ document.addEventListener("DOMContentLoaded", () => {
         { label: "2TB", extra: 9000000 }
       ],
       colors: [
-        { key: "Black", label: "Deep Obsidian", className: "color-black", hex: "#0f0f0f", stock: 8, img: "assets/iphone-duo-figma-2.png" },
-        { key: "Pink", label: "Rose Titanium", className: "color-pink", hex: "#efb2c1", stock: 6, img: "assets/iphone-duo-figma-1.png" },
-        { key: "Green", label: "Natural Titanium", className: "color-green", hex: "#a8b99d", stock: 11, img: "assets/iphone-duo-figma-0.png" },
-        { key: "Blue", label: "Pacific Titanium", className: "color-blue", hex: "#d5d8e8", stock: 7, img: "assets/iphone-duo-figma-3.png" }
+        {
+          key: "Star White",
+          label: "Star White",
+          className: "color-white",
+          hex: "#f4f3ef",
+          stock: 8,
+          img: "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/44/IPhone_Duo_Folded_Vector.svg/960px-IPhone_Duo_Folded_Vector.svg.png",
+          gallery: [
+            "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/44/IPhone_Duo_Folded_Vector.svg/960px-IPhone_Duo_Folded_Vector.svg.png",
+            "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/68/Iphone_Duo_Back_Vector.svg/960px-Iphone_Duo_Back_Vector.svg.png",
+            "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0f/Iphone_Duo_Vector_%28landscape%29.svg/960px-Iphone_Duo_Vector_%28landscape%29.svg.png",
+            "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b5/Iphone_Duo_Vector_%28portrait%29.svg/960px-Iphone_Duo_Vector_%28portrait%29.svg.png"
+          ],
+          creditHtml: 'Ilustrasi oleh <a href="https://commons.wikimedia.org/wiki/User:TheGoldenBox" target="_blank" rel="noopener noreferrer">Rafael Fernandez</a>: <a href="https://commons.wikimedia.org/wiki/File:IPhone_Duo_Folded_Vector.svg" target="_blank" rel="noopener noreferrer">tampilan terlipat</a>, <a href="https://commons.wikimedia.org/wiki/File:Iphone_Duo_Back_Vector.svg" target="_blank" rel="noopener noreferrer">belakang</a>, <a href="https://commons.wikimedia.org/wiki/File:Iphone_Duo_Vector_(landscape).svg" target="_blank" rel="noopener noreferrer">landscape</a>, <a href="https://commons.wikimedia.org/wiki/File:Iphone_Duo_Vector_(portrait).svg" target="_blank" rel="noopener noreferrer">portrait</a>, Wikimedia Commons, <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a>.'
+        }
       ]
     },
     "iphone-17-pro": {
@@ -191,10 +643,61 @@ document.addEventListener("DOMContentLoaded", () => {
         { label: "2TB", extra: 9500000 }
       ],
       colors: [
-        { key: "Black", label: "Graphite Black", className: "color-black", hex: "#0f0f0f", stock: 10, img: "assets/iphone-17-pro-figma-3.png" },
-        { key: "Pink", label: "Cosmic Orange", className: "color-pink", hex: "#d96b27", stock: 12, img: "assets/iphone-17-pro-figma-0.png" },
-        { key: "Green", label: "Silver Titanium", className: "color-green", hex: "#e1e2e4", stock: 9, img: "assets/iphone-17-pro-figma-2.png" },
-        { key: "Blue", label: "Deep Blue", className: "color-blue", hex: "#2c3e55", stock: 8, img: "assets/iphone-17-pro-figma-1.png" }
+        {
+          key: "Cosmic Orange",
+          label: "Cosmic Orange",
+          className: "color-orange",
+          hex: "#d96b27",
+          stock: 12,
+          img: "https://upload.wikimedia.org/wikipedia/commons/0/0b/IPhone_17_Pro.png",
+          gallery: [
+            "https://upload.wikimedia.org/wikipedia/commons/0/0b/IPhone_17_Pro.png"
+          ],
+          creditHtml: 'Gambar Cosmic Orange oleh Eugen Prostakov di <a href="https://commons.wikimedia.org/wiki/File:IPhone_17_Pro.png" target="_blank" rel="noopener noreferrer">Wikimedia Commons</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>.'
+        },
+        {
+          key: "Deep Blue",
+          label: "Deep Blue",
+          className: "color-blue",
+          hex: "#2c3e55",
+          stock: 8,
+          img: "https://pngimg.com/uploads/iphone17/iphone17_PNG15.png",
+          gallery: [
+            "https://pngimg.com/uploads/iphone17/iphone17_PNG15.png",
+            "https://pngimg.com/uploads/iphone17/iphone17_PNG32.png",
+            "https://pngimg.com/uploads/iphone17/iphone17_PNG18.png",
+            "https://pngimg.com/uploads/iphone17/iphone17_PNG21.png"
+          ],
+          creditHtml: 'Aset PNGimg: <a href="https://pngimg.com/image/115479" target="_blank" rel="noopener noreferrer">tampilan belakang</a>, <a href="https://pngimg.com/image/115496" target="_blank" rel="noopener noreferrer">depan-belakang</a>, <a href="https://pngimg.com/image/115482" target="_blank" rel="noopener noreferrer">panel belakang alternatif</a>, dan <a href="https://pngimg.com/image/115485" target="_blank" rel="noopener noreferrer">sisi</a>. <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC 4.0</a>.'
+        },
+        {
+          key: "Silver",
+          label: "Silver",
+          className: "color-silver",
+          hex: "#e1e2e4",
+          stock: 9,
+          img: "https://pngimg.com/uploads/iphone17/iphone17_PNG115536.png",
+          gallery: [
+            "https://pngimg.com/uploads/iphone17/iphone17_PNG115536.png",
+            "https://pngimg.com/uploads/iphone17/iphone17_PNG40.png",
+            "https://pngimg.com/uploads/iphone17/iphone17_PNG7.png",
+            "https://pngimg.com/uploads/iphone17/iphone17_PNG22.png"
+          ],
+          creditHtml: 'Aset PNGimg: <a href="https://pngimg.com/image/115536" target="_blank" rel="noopener noreferrer">tampilan belakang</a>, <a href="https://pngimg.com/image/115504" target="_blank" rel="noopener noreferrer">detail kamera</a>, <a href="https://pngimg.com/image/115471" target="_blank" rel="noopener noreferrer">sisi</a>, dan <a href="https://pngimg.com/image/115486" target="_blank" rel="noopener noreferrer">tampilan belakang lain</a>. <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC 4.0</a>.'
+        }
+      ]
+    },
+    "iphone-18-pro": {
+      id: "iphone-18-pro",
+      name: "iPhone 18 Pro",
+      comingSoon: true,
+      basePrice: 0,
+      storages: [],
+      colors: [
+        { key: "Black", label: "Black", className: "color-black", hex: "#171717", stock: 0, img: "assets/iphone-18-pro-black-front-back.png" },
+        { key: "Burgundy", label: "Burgundy", className: "color-burgundy", hex: "#713d4d", stock: 0, img: "assets/iphone-18-pro-burgundy-front-back.png" },
+        { key: "Glacier", label: "Glacier", className: "color-glacier", hex: "#b9c9dd", stock: 0, img: "assets/iphone-18-pro-glacier-front-back.png" },
+        { key: "Silver", label: "Silver", className: "color-silver", hex: "#e7e7e7", stock: 0, img: "assets/iphone-18-pro-silver-front-back.png" }
       ]
     },
     "iphone-16": {
@@ -207,15 +710,71 @@ document.addEventListener("DOMContentLoaded", () => {
         { label: "512GB", extra: 4500000 }
       ],
       colors: [
-        { key: "Black", label: "Black", className: "color-black", hex: "#0f0f0f", stock: 14, img: "assets/iphone-16-figma-4.png" },
-        { key: "Pink", label: "Pink", className: "color-pink", hex: "#efb2c1", stock: 11, img: "assets/iphone-16-figma-2.png" },
-        { key: "Green", label: "Teal", className: "color-green", hex: "#689f99", stock: 13, img: "assets/iphone-16-figma-1.png" },
-        { key: "Blue", label: "Ultramarine", className: "color-blue", hex: "#5a74d6", stock: 16, img: "assets/iphone-16-figma-0.png" }
+        {
+          key: "Black",
+          label: "Black",
+          className: "color-black",
+          hex: "#0f0f0f",
+          stock: 14,
+          img: "https://pngimg.com/uploads/iphone16/iphone16_PNG3.png",
+          gallery: [
+            "https://pngimg.com/uploads/iphone16/iphone16_PNG3.png",
+            "https://pngimg.com/uploads/iphone16/iphone16_PNG11.png",
+            "https://pngimg.com/uploads/iphone16/iphone16_PNG2.png",
+            "https://pngimg.com/uploads/iphone16/iphone16_PNG36.png"
+          ],
+          creditHtml: 'Aset PNGimg: <a href="https://pngimg.com/image/112414" target="_blank" rel="noopener noreferrer">tampilan depan-belakang</a>, <a href="https://pngimg.com/image/112422" target="_blank" rel="noopener noreferrer">tampilan depan</a>, <a href="https://pngimg.com/image/112413" target="_blank" rel="noopener noreferrer">tampilan belakang</a>, dan <a href="https://pngimg.com/image/112447" target="_blank" rel="noopener noreferrer">variasi tampilan</a>. <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC 4.0</a>.'
+        },
+        {
+          key: "Pink",
+          label: "Pink",
+          className: "color-pink",
+          hex: "#efb2c1",
+          stock: 11,
+          img: "https://pngimg.com/uploads/iphone16/iphone16_PNG37.png",
+          gallery: [
+            "https://pngimg.com/uploads/iphone16/iphone16_PNG37.png",
+            "https://pngimg.com/uploads/iphone16/iphone16_PNG27.png",
+            "https://pngimg.com/uploads/iphone16/iphone16_PNG37.png",
+            "https://pngimg.com/uploads/iphone16/iphone16_PNG27.png"
+          ],
+          creditHtml: 'Aset PNGimg: <a href="https://pngimg.com/image/112448" target="_blank" rel="noopener noreferrer">depan-belakang</a> dan <a href="https://pngimg.com/image/112438" target="_blank" rel="noopener noreferrer">sudut alternatif</a>. <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC 4.0</a>.'
+        },
+        {
+          key: "Teal",
+          label: "Teal",
+          className: "color-green",
+          hex: "#689f99",
+          stock: 13,
+          img: "https://pngimg.com/uploads/iphone16/iphone16_PNG39.png",
+          gallery: [
+            "https://pngimg.com/uploads/iphone16/iphone16_PNG39.png",
+            "https://pngimg.com/uploads/iphone16/iphone16_PNG30.png",
+            "https://pngimg.com/uploads/iphone16/iphone16_PNG25.png",
+            "https://pngimg.com/uploads/iphone16/iphone16_PNG39.png"
+          ],
+          creditHtml: 'Aset PNGimg: <a href="https://pngimg.com/image/112450" target="_blank" rel="noopener noreferrer">depan-belakang</a>, <a href="https://pngimg.com/image/112441" target="_blank" rel="noopener noreferrer">sudut alternatif</a>, dan <a href="https://pngimg.com/image/112436" target="_blank" rel="noopener noreferrer">tampilan lain</a>. <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC 4.0</a>.'
+        },
+        {
+          key: "Ultramarine",
+          label: "Ultramarine",
+          className: "color-blue",
+          hex: "#5a74d6",
+          stock: 16,
+          img: "https://pngimg.com/uploads/iphone16/iphone16_PNG5.png",
+          gallery: [
+            "https://pngimg.com/uploads/iphone16/iphone16_PNG5.png",
+            "https://pngimg.com/uploads/iphone16/iphone16_PNG34.png",
+            "https://pngimg.com/uploads/iphone16/iphone16_PNG33.png",
+            "https://pngimg.com/uploads/iphone16/iphone16_PNG31.png"
+          ],
+          creditHtml: 'Aset PNGimg: <a href="https://pngimg.com/image/112416" target="_blank" rel="noopener noreferrer">depan-belakang</a>, <a href="https://pngimg.com/image/112445" target="_blank" rel="noopener noreferrer">tampilan belakang</a>, <a href="https://pngimg.com/image/112444" target="_blank" rel="noopener noreferrer">detail kamera</a>, dan <a href="https://pngimg.com/image/112442" target="_blank" rel="noopener noreferrer">profil sisi</a>. <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC 4.0</a>.'
+        }
       ]
     }
   };
 
- let cart = JSON.parse(localStorage.getItem("asterio_cart")) || [];
+  let cart = JSON.parse(localStorage.getItem("asterio_cart")) || [];
   let userProfile = JSON.parse(localStorage.getItem("asterio_user")) || null;
   let localOrders = JSON.parse(localStorage.getItem("asterio_orders")) || [];
   let pendingDirectBuy = null;
@@ -293,13 +852,12 @@ document.addEventListener("DOMContentLoaded", () => {
     return false;
   }
 
-  // 4. FUNGSI UBAH STOK REAL-TIME DI FIRESTORE (DELTA: -1 BERKURANG, +1 KEMBALI)
+  // 4. FUNGSI UBAH STOK REAL-TIME DI FIRESTORE
   async function adjustFirestoreStock(prodId, colorLabel, delta) {
     const prod = catalogDB[prodId];
-    if (!prod) return false;
+    if (!prod || prod.comingSoon) return false;
     const colorObj = prod.colors.find((c) => c.label === colorLabel) || prod.colors[0];
 
-    // Update memori lokal langsung agar responsif
     if (delta < 0 && colorObj.stock + delta < 0) {
       showToast(`Maaf, stok ${prod.name} (${colorObj.label}) tidak mencukupi!`);
       return false;
@@ -307,7 +865,6 @@ document.addEventListener("DOMContentLoaded", () => {
     colorObj.stock = Math.max(0, colorObj.stock + delta);
     if (typeof window.refreshDetailStockUI === "function") window.refreshDetailStockUI();
 
-    // Sinkronkan ke Firestore secara real-time
     if (db) {
       try {
         const prodRef = db.collection("products").doc(prodId);
@@ -327,11 +884,11 @@ document.addEventListener("DOMContentLoaded", () => {
     return true;
   }
 
-  // SINKRONISASI REAL-TIME KOLEKSI "products" DARI FIRESTORE
   window.syncRealtimeStock = async function () {
     if (!db) return;
 
     for (const prod of Object.values(catalogDB)) {
+      if (prod.comingSoon) continue;
       const docRef = db.collection("products").doc(prod.id);
       const snap = await docRef.get();
       const defaultStocks = {};
@@ -346,7 +903,7 @@ document.addEventListener("DOMContentLoaded", () => {
       snapshot.forEach((doc) => {
         const data = doc.data();
         const prod = catalogDB[doc.id];
-        if (prod && data.colorStocks) {
+        if (prod && data.colorStocks && !prod.comingSoon) {
           prod.colors.forEach((c) => {
             if (typeof data.colorStocks[c.label] === "number") {
               c.stock = Math.max(0, data.colorStocks[c.label]);
@@ -358,17 +915,16 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   };
 
-  // 5. INTEGRASI HALAMAN PRODUCT-DETAIL.HTML (ADD TO CARD, BUY NOW & REAL-TIME STOCK)
+  // 5. INTEGRASI HALAMAN PRODUCT-DETAIL.HTML (GALERI MULTI-FOTO + COMING SOON + STOK)
   const detailActionsEl = document.querySelector(".detail-actions");
   if (detailActionsEl) {
     const urlId = new URLSearchParams(window.location.search).get("id");
     const currentProd = catalogDB[urlId] || catalogDB["iphone-17"];
 
     let selectedColorObj = currentProd.colors[0];
-    let selectedStorageObj = currentProd.storages[0];
+    let selectedStorageObj = currentProd.storages[0] || { label: "-", extra: 0 };
     let selectedQty = 1;
 
-    // Sisipkan baris Kontrol Jumlah & Indikator Stok Real-Time tepat di atas tombol Add to card & Buy Now
     const stockBar = document.createElement("div");
     stockBar.className = "detail-stock-bar";
     stockBar.innerHTML = `
@@ -386,6 +942,36 @@ document.addEventListener("DOMContentLoaded", () => {
     const priceEl = document.getElementById("detailPrice");
     const oldPriceEl = document.getElementById("detailOldPrice");
     const mainImgEl = document.getElementById("detailImage");
+    const detailThumbs = document.querySelectorAll(".detail-thumb");
+    const imageCreditEl = document.getElementById("detailImageCredit");
+    const imageCreditContentEl = document.getElementById("detailImageCreditContent");
+
+    const renderDetailColorGallery = (colorData) => {
+      if (mainImgEl && colorData.img) {
+        mainImgEl.src = colorData.img;
+        mainImgEl.alt = `${currentProd.name} ${colorData.label}`;
+      }
+
+      if (colorData.gallery) {
+        detailThumbs.forEach((button, index) => {
+          const image = button.querySelector("img");
+          const imageSource = colorData.gallery[index] || colorData.img;
+          button.hidden = !imageSource;
+          button.classList.toggle("active", index === 0);
+          if (!image || !imageSource) return;
+          image.src = imageSource;
+          image.alt = `${currentProd.name} ${colorData.label} view ${index + 1}`;
+        });
+      }
+
+      if (imageCreditEl && imageCreditContentEl) {
+        imageCreditContentEl.innerHTML = colorData.creditHtml || "";
+        imageCreditEl.hidden = !colorData.creditHtml;
+        imageCreditEl.open = false;
+      }
+    };
+    renderDetailColorGallery(selectedColorObj);
+
     const colorDots = document.querySelectorAll(".color-dot");
     const colorLabelEl = document.querySelector(".option-group .option-label");
 
@@ -393,6 +979,13 @@ document.addEventListener("DOMContentLoaded", () => {
       const badge = document.getElementById("pdLiveStockBadge");
       const qtySpan = document.getElementById("pdQtyValue");
       if (!badge) return;
+
+      if (currentProd.comingSoon) {
+        badge.textContent = "Coming Soon";
+        if (addCartBtn) { addCartBtn.disabled = true; addCartBtn.textContent = "Coming Soon"; }
+        if (buyNowBtn) buyNowBtn.hidden = true;
+        return;
+      }
 
       if (selectedQty > selectedColorObj.stock && selectedColorObj.stock > 0) {
         selectedQty = selectedColorObj.stock;
@@ -414,17 +1007,23 @@ document.addEventListener("DOMContentLoaded", () => {
     };
 
     function updateDetailPrice() {
+      if (currentProd.comingSoon) return;
       const finalPrice = currentProd.basePrice + selectedStorageObj.extra;
       if (priceEl) priceEl.textContent = formatRp(finalPrice);
       if (oldPriceEl) oldPriceEl.textContent = formatRp(finalPrice + 1000000);
     }
 
-    // Event pilih warna -> ganti foto, warna aktif & stok warna tersebut
     colorDots.forEach((dot, idx) => {
       const colorData = currentProd.colors[idx];
-      if (!colorData) return;
+      if (!colorData) {
+        dot.hidden = true;
+        return;
+      }
+      dot.classList.remove("color-black", "color-pink", "color-orange", "color-green", "color-blue", "color-white", "color-burgundy", "color-glacier", "color-silver");
+      dot.classList.add(colorData.className);
       dot.style.background = colorData.hex;
       dot.title = colorData.label;
+      dot.setAttribute("aria-label", colorData.label);
 
       dot.addEventListener("click", () => {
         colorDots.forEach((d) => d.classList.remove("active"));
@@ -432,30 +1031,31 @@ document.addEventListener("DOMContentLoaded", () => {
         selectedColorObj = colorData;
         selectedQty = 1;
         if (colorLabelEl) colorLabelEl.innerHTML = `Color: <strong style="color:#f2852e;">${colorData.label}</strong>`;
-        if (mainImgEl && colorData.img) mainImgEl.src = colorData.img;
+        renderDetailColorGallery(colorData);
         window.refreshDetailStockUI();
       });
     });
 
-    // Set label warna awal
+    if (currentProd.comingSoon) {
+      stockBar.querySelector(".detail-qty-control").hidden = true;
+      stockBar.classList.add("detail-stock-bar--coming-soon");
+      if (addCartBtn) addCartBtn.disabled = true;
+      if (buyNowBtn) buyNowBtn.hidden = true;
+    }
+
     if (colorLabelEl) colorLabelEl.innerHTML = `Color: <strong style="color:#f2852e;">${selectedColorObj.label}</strong>`;
 
-    // Event pilih storage -> update harga otomatis
-    const bindStorageButtons = () => {
-      document.querySelectorAll(".storage-option").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const cap = btn.textContent.trim();
-          const foundStorage = currentProd.storages.find((s) => s.label === cap);
-          if (foundStorage) {
-            selectedStorageObj = foundStorage;
-            updateDetailPrice();
-          }
-        });
+    document.querySelectorAll(".storage-option").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const cap = btn.textContent.trim();
+        const foundStorage = currentProd.storages.find((s) => s.label === cap);
+        if (foundStorage) {
+          selectedStorageObj = foundStorage;
+          updateDetailPrice();
+        }
       });
-    };
-    bindStorageButtons();
+    });
 
-    // Tombol - dan + kuantitas
     document.getElementById("pdQtyMinus").addEventListener("click", () => {
       if (selectedQty > 1) {
         selectedQty--;
@@ -471,10 +1071,10 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     });
 
-    // TOMBOL "ADD TO CARD": CEK LOGIN -> KURANGI STOK REAL-TIME -> MASUK KERANJANG
     if (addCartBtn) {
       addCartBtn.addEventListener("click", async (e) => {
         e.preventDefault();
+        if (currentProd.comingSoon) return;
         if (!requireLogin("Silakan login terlebih dahulu sebelum menambahkan produk ke keranjang.")) return;
         if (selectedColorObj.stock < selectedQty) return showToast("Stok tidak mencukupi!");
 
@@ -508,11 +1108,10 @@ document.addEventListener("DOMContentLoaded", () => {
       });
     }
 
-    // TOMBOL "BUY NOW": CEK LOGIN -> KURANGI STOK REAL-TIME -> LANGSUNG CHECKOUT
-    // TOMBOL "BUY NOW": LANGSUNG CHECKOUT TANPA MASUK KERANJANG
     if (buyNowBtn) {
       buyNowBtn.addEventListener("click", async (e) => {
         e.preventDefault();
+        if (currentProd.comingSoon) return;
         if (!requireLogin("Silakan login terlebih dahulu sebelum melakukan pembelian.")) return;
         if (selectedColorObj.stock < selectedQty) return showToast("Stok tidak mencukupi!");
 
@@ -541,7 +1140,6 @@ document.addEventListener("DOMContentLoaded", () => {
     window.refreshDetailStockUI();
   }
 
-  // ARAHKAN TOMBOL "ORDER NOW" DI CATALOG.HTML KE PRODUCT-DETAIL.HTML MASING-MASING
   document.querySelectorAll(".catalog-card").forEach((card) => {
     const detailAnchor = card.querySelector(".catalog-card-link, .btn-outline");
     const orderBtn = card.querySelector(".btn-primary");
@@ -550,7 +1148,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  // 6. KERANJANG BELANJA & PENGEMBALIAN STOK OTOMATIS SAAT ITEM DIKURANGI/DIHAPUS
+  // 6. KERANJANG BELANJA & PENGEMBALIAN STOK OTOMATIS
   const headerIconsImg = document.querySelector(".header-icons");
   const badgeEl = document.getElementById("asterioCartBadge");
 
@@ -603,7 +1201,6 @@ document.addEventListener("DOMContentLoaded", () => {
     totalEl.textContent = formatRp(total);
   }
 
-  // SAAT USER MENGURANGI (-) ATAU MENGHAPUS ITEM DI KERANJANG, STOK OTOMATIS KEMBALI KE SEMULA!
   window.changeQty = async function (index, delta) {
     const item = cart[index];
     if (!item) return;
@@ -613,7 +1210,6 @@ document.addEventListener("DOMContentLoaded", () => {
       if (!ok) return;
       item.qty += 1;
     } else {
-      // Kembalikan +1 stok ke Firestore karena pembeli batal/mengurangi item di keranjang
       await adjustFirestoreStock(item.id, item.color, +1);
       item.qty -= 1;
       if (item.qty <= 0) {
@@ -624,9 +1220,7 @@ document.addEventListener("DOMContentLoaded", () => {
     saveCart();
   };
 
-  // 7. CHECKOUT PESANAN (STOK SUDAH TERPOTONG SAAT ADD TO CARD / BUY NOW)
-  // 7. CHECKOUT PESANAN (MENDUKUNG CHECKOUT KERANJANG & BUY NOW LANGSUNG)
-  // 7. CHECKOUT, INSTRUKSI PEMBAYARAN (QRIS / VA / CICILAN) & STRUK DIGITAL
+  // 7. CHECKOUT, INSTRUKSI PEMBAYARAN (QRIS SVG LOKAL / VA / CICILAN) & STRUK DIGITAL
   let paymentCountdownInterval = null;
 
   function clearPaymentTimer() {
@@ -636,7 +1230,6 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
-  // FUNGSI MENAMPILKAN POP-UP STRUK / INVOICE DIGITAL
   window.openReceiptModal = function (orderData) {
     clearPaymentTimer();
     const body = document.getElementById("checkoutModalBody");
@@ -706,7 +1299,6 @@ document.addEventListener("DOMContentLoaded", () => {
     overlay.classList.add("active");
   };
 
-  // FUNGSI MENAMPILKAN POP-UP EKSEKUSI PEMBAYARAN (QRIS / VA / CICILAN)
   window.openPaymentExecutionModal = function (orderData) {
     clearPaymentTimer();
     const body = document.getElementById("checkoutModalBody");
@@ -718,13 +1310,52 @@ document.addEventListener("DOMContentLoaded", () => {
     let paymentInstructionHtml = "";
 
     if (method.includes("QRIS")) {
-      const qrData = encodeURIComponent(`ASTERIO-PAY|${orderData.orderId}|${orderData.totalAmount}`);
+      // Generator pola QR SVG lokal 100% instan & offline
+      const seedStr = `${orderData.orderId}-${orderData.totalAmount}`;
+      let hash = 0;
+      for (let i = 0; i < seedStr.length; i++) {
+        hash = (hash << 5) - hash + seedStr.charCodeAt(i);
+        hash |= 0;
+      }
+      const size = 21;
+      let rects = "";
+      const isFinder = (r, c) =>
+        (r < 7 && c < 7) || (r < 7 && c >= size - 7) || (r >= size - 7 && c < 7);
+
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
+          if (isFinder(r, c)) continue;
+          const bit = Math.abs(Math.sin(hash + r * 31 + c * 17) * 10000) % 1 > 0.48;
+          if (bit) {
+            rects += `<rect x="${c * 8 + 12}" y="${r * 8 + 12}" width="8" height="8" fill="#111"/>`;
+          }
+        }
+      }
+
+      const finderPattern = (x, y) => `
+        <rect x="${x}" y="${y}" width="56" height="56" fill="#111"/>
+        <rect x="${x + 8}" y="${y + 8}" width="40" height="40" fill="#fff"/>
+        <rect x="${x + 16}" y="${y + 16}" width="24" height="24" fill="#111"/>
+      `;
+
+      const localQrSvg = `
+        <svg viewBox="0 0 192 192" width="190" height="190" xmlns="http://www.w3.org/2000/svg" style="display:block;">
+          <rect width="192" height="192" fill="#fff"/>
+          ${finderPattern(12, 12)}
+          ${finderPattern(124, 12)}
+          ${finderPattern(12, 124)}
+          ${rects}
+          <rect x="74" y="82" width="44" height="28" rx="6" fill="#f2852e"/>
+          <text x="96" y="100" font-family="Inter, sans-serif" font-size="11" font-weight="800" fill="#fff" text-anchor="middle">QRIS</text>
+        </svg>
+      `;
+
       paymentInstructionHtml = `
         <div style="text-align:center; background:#f5f5f7; padding:1.25rem; border-radius:18px; margin:1rem 0;">
           <div style="font-weight:800; font-size:0.95rem; color:#111; margin-bottom:0.2rem;">QRIS INSTAN (NMID: ID10269988123)</div>
           <div style="font-size:0.78rem; color:#6e6e73; margin-bottom:0.85rem;">Scan menggunakan GoPay, OVO, DANA, ShopeePay, atau Mobile Banking</div>
           <div style="background:#fff; display:inline-block; padding:0.75rem; border-radius:14px; box-shadow:0 4px 14px rgba(0,0,0,0.06);">
-            <img src="https://api.qrserver.com/v1/create-qr-code/?size=190x190&data=${qrData}" alt="QRIS Code" style="width:190px; height:190px; display:block;">
+            ${localQrSvg}
           </div>
           <div style="margin-top:0.75rem; font-size:0.8rem; color:#e65100; font-weight:600;">
             ⏳ Selesaikan dalam <span id="paymentTimerText">15:00</span>
@@ -758,7 +1389,6 @@ document.addEventListener("DOMContentLoaded", () => {
         </div>
       `;
     } else {
-      // Cicilan 0% Kartu Kredit / PayLater
       const monthly = Math.round(orderData.totalAmount / 12);
       paymentInstructionHtml = `
         <div style="background:#f5f5f7; padding:1.25rem; border-radius:18px; margin:1rem 0;">
@@ -801,7 +1431,6 @@ document.addEventListener("DOMContentLoaded", () => {
       </button>
     `;
 
-    // Timer hitung mundur 15 menit
     let remainingSec = 15 * 60;
     paymentCountdownInterval = setInterval(() => {
       remainingSec--;
@@ -815,14 +1444,12 @@ document.addEventListener("DOMContentLoaded", () => {
       timerEl.textContent = `${m}:${s}`;
     }, 1000);
 
-    // Tombol Salin Nomor VA
     document.getElementById("btnCopyVa")?.addEventListener("click", () => {
       const vaTxt = document.getElementById("vaNumberText")?.textContent || "";
       navigator.clipboard.writeText(vaTxt);
       showToast(`Nomor VA ${vaTxt} berhasil disalin!`);
     });
 
-    // Tombol Konfirmasi Sudah Bayar -> Update Firebase & LocalStorage -> Munculkan Struk
     document.getElementById("btnConfirmPaidNow").addEventListener("click", async function () {
       this.disabled = true;
       this.textContent = "Memverifikasi Pembayaran...";
@@ -841,7 +1468,6 @@ document.addEventListener("DOMContentLoaded", () => {
         }
       }
 
-      // Sinkronkan ke localOrders
       const idx = localOrders.findIndex((o) => o.orderId === orderData.orderId);
       if (idx !== -1) {
         localOrders[idx].status = newStatus;
@@ -975,7 +1601,6 @@ document.addEventListener("DOMContentLoaded", () => {
         saveCart();
       }
 
-      // Langsung buka pop-up instruksi pembayaran (QRIS / VA / Cicilan)
       window.openPaymentExecutionModal(orderData);
     });
 
@@ -1005,8 +1630,6 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     }
   }, true);
-
-  // 9. MODAL PROFIL: LOGIN, REGISTER, ATUR STOK & BATALKAN PESANAN (STOK KEMBALI)
   // 9. MODAL PROFIL: LOGIN, REGISTER, ATUR STOK, BAYAR & LIHAT STRUK
   async function openProfileModal() {
     const container = document.getElementById("profileModalContent");
@@ -1087,7 +1710,7 @@ document.addEventListener("DOMContentLoaded", () => {
           <details style="border-top:1px solid #e5e5ea; padding-top:0.9rem;">
             <summary style="font-weight:700; font-size:0.95rem; cursor:pointer; color:#f2852e;">⚙️ Pengaturan Stok Produk (Khusus Admin)</summary>
             <div style="margin-top:0.75rem;">
-              ${Object.values(catalogDB).map((prod) => `
+              ${Object.values(catalogDB).filter((p) => !p.comingSoon).map((prod) => `
                 <div style="background:#f5f5f7; padding:0.85rem; border-radius:14px; margin-bottom:0.65rem;">
                   <strong style="font-size:0.92rem; display:block; margin-bottom:0.45rem;">${prod.name}</strong>
                   <div style="display:grid; grid-template-columns:repeat(2, 1fr); gap:0.45rem;">
@@ -1161,7 +1784,6 @@ document.addEventListener("DOMContentLoaded", () => {
         });
       }
 
-      // 0A. BAYAR SEKARANG DARI RIWAYAT PESANAN
       container.querySelectorAll(".btn-pay-now-order").forEach((btn) => {
         btn.addEventListener("click", () => {
           const targetOrder = localOrders.find((o) => o.orderId === btn.dataset.orderId);
@@ -1171,7 +1793,6 @@ document.addEventListener("DOMContentLoaded", () => {
         });
       });
 
-      // 0B. LIHAT STRUK DIGITAL DARI RIWAYAT PESANAN
       container.querySelectorAll(".btn-view-receipt").forEach((btn) => {
         btn.addEventListener("click", () => {
           const targetOrder = localOrders.find((o) => o.orderId === btn.dataset.orderId);
@@ -1181,7 +1802,6 @@ document.addEventListener("DOMContentLoaded", () => {
         });
       });
 
-      // 1. BATALKAN PESANAN -> UBAH STATUS & KEMBALIKAN STOK
       container.querySelectorAll(".btn-cancel-order").forEach((btn) => {
         btn.addEventListener("click", async () => {
           const targetId = btn.dataset.orderId;
@@ -1195,13 +1815,11 @@ document.addEventListener("DOMContentLoaded", () => {
           if (db) {
             try {
               await db.collection("orders").doc(targetId).update({ status: "Dibatalkan" });
-            } catch (err) {
-              console.error(err);
-            }
+            } catch (err) {}
           }
 
           for (const item of targetOrder.items) {
-            const colorName = item.color || (item.variant ? item.variant.split(" • ")[0] : "Midnight Black");
+            const colorName = item.color || (item.variant ? item.variant.split(" • ")[0] : "Black");
             await adjustFirestoreStock(item.id, colorName, +item.qty);
           }
 
@@ -1212,7 +1830,6 @@ document.addEventListener("DOMContentLoaded", () => {
         });
       });
 
-      // 2. HAPUS RIWAYAT PESANAN
       container.querySelectorAll(".btn-delete-order").forEach((btn) => {
         btn.addEventListener("click", async () => {
           const targetId = btn.dataset.orderId;
@@ -1227,7 +1844,7 @@ document.addEventListener("DOMContentLoaded", () => {
           const st = targetOrder.status.toLowerCase();
           if (!st.includes("batal") && !st.includes("lunas") && !st.includes("berhasil") && !st.includes("selesai")) {
             for (const item of targetOrder.items) {
-              const colorName = item.color || (item.variant ? item.variant.split(" • ")[0] : "Midnight Black");
+              const colorName = item.color || (item.variant ? item.variant.split(" • ")[0] : "Black");
               await adjustFirestoreStock(item.id, colorName, +item.qty);
             }
           }
@@ -1235,9 +1852,7 @@ document.addEventListener("DOMContentLoaded", () => {
           if (db) {
             try {
               await db.collection("orders").doc(targetId).delete();
-            } catch (err) {
-              console.error("Gagal menghapus pesanan dari Firestore:", err);
-            }
+            } catch (err) {}
           }
 
           localOrders = localOrders.filter((o) => o.orderId !== targetId);
@@ -1250,7 +1865,6 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
 
-    // FORM LOGIN & REGISTER (TETAP SAMA SEPERTI SEBELUMNYA)
     container.innerHTML = `
       <div class="asterio-header-bar">
         <h3>Akun ASTERIO</h3>
@@ -1387,7 +2001,6 @@ document.addEventListener("DOMContentLoaded", () => {
         document.getElementById("regStep2").style.display = "block";
         document.getElementById("otpTargetEmail").textContent = email;
       } catch (err) {
-        console.error(err);
         showAuthAlert("Gagal mengirim kode ke Gmail. Pastikan Public Key, Service ID & Template ID benar.");
       } finally {
         btn.disabled = false;
@@ -1477,7 +2090,7 @@ document.addEventListener("DOMContentLoaded", () => {
     resEl.innerHTML = filtered.map((p) => `
       <a href="product-detail.html?id=${p.id}" class="asterio-search-item" style="text-decoration:none; color:inherit;">
         <div><strong>${p.name}</strong><div style="font-size:0.82rem; color:#6e6e73;">${p.colors.length} Pilihan Warna</div></div>
-        <span style="color:#f2852e; font-weight:700; font-size:0.9rem;">${formatRp(p.basePrice)}</span>
+        <span style="color:#f2852e; font-weight:700; font-size:0.9rem;">${p.comingSoon ? "Coming Soon" : formatRp(p.basePrice)}</span>
       </a>`).join("");
   }
 
@@ -1486,12 +2099,14 @@ document.addEventListener("DOMContentLoaded", () => {
   document.addEventListener("click", async (e) => {
     if (e.target.dataset.close) {
       if (e.target.dataset.close === "checkoutOverlay") {
+        clearPaymentTimer();
         await cancelPendingDirectBuy();
       }
       document.getElementById(e.target.dataset.close).classList.remove("active");
     }
     if (e.target.classList.contains("asterio-overlay")) {
       if (e.target.id === "checkoutOverlay") {
+        clearPaymentTimer();
         await cancelPendingDirectBuy();
       }
       e.target.classList.remove("active");
@@ -1500,30 +2115,18 @@ document.addEventListener("DOMContentLoaded", () => {
 
   setTimeout(syncBadgePosition, 150);
   renderCart();
-});
-// ============================================================
-  // 11. CINEMATIC APPLE-STYLE MOTION & INTERACTION (SLOW & SILKY)
+
+  // ============================================================
+  // 11. CINEMATIC APPLE-STYLE MOTION & TEAM MEMBERS ORBIT
   // ============================================================
   const animStyle = document.createElement("style");
   animStyle.textContent = `
-    html {
-      scroll-behavior: smooth;
-    }
-
-    /* 1. Top Scroll Progress Bar */
+    html { scroll-behavior: smooth; }
     .asterio-scroll-progress {
-      position: fixed;
-      top: 0;
-      left: 0;
-      height: 3px;
-      width: 0%;
+      position: fixed; top: 0; left: 0; height: 3px; width: 0%;
       background: linear-gradient(90deg, #f2852e, #ffb067);
-      z-index: 3000;
-      pointer-events: none;
-      transition: width 0.15s ease-out;
+      z-index: 3000; pointer-events: none; transition: width 0.15s ease-out;
     }
-
-    /* 2. Glassmorphism Sticky Header */
     .site-header {
       transition: background 0.5s cubic-bezier(0.16, 1, 0.3, 1),
                   box-shadow 0.5s cubic-bezier(0.16, 1, 0.3, 1),
@@ -1535,33 +2138,19 @@ document.addEventListener("DOMContentLoaded", () => {
       -webkit-backdrop-filter: blur(18px) saturate(180%);
       box-shadow: 0 8px 32px rgba(0, 0, 0, 0.05);
     }
-
-    /* 3. Slow Cinematic Scroll Reveal (Fade + Rise + Unblur) */
     .asterio-reveal {
-      opacity: 0;
-      transform: translateY(36px) scale(0.985);
-      filter: blur(6px);
+      opacity: 0; transform: translateY(36px) scale(0.985); filter: blur(6px);
       transition: opacity 0.95s cubic-bezier(0.16, 1, 0.3, 1),
                   transform 1.05s cubic-bezier(0.16, 1, 0.3, 1),
                   filter 0.95s cubic-bezier(0.16, 1, 0.3, 1);
       will-change: opacity, transform, filter;
     }
-    .asterio-reveal.is-visible {
-      opacity: 1;
-      transform: translateY(0) scale(1);
-      filter: blur(0);
-    }
-
-    /* 4. Ambient Floating pada Hero & Visual Utama */
+    .asterio-reveal.is-visible { opacity: 1; transform: translateY(0) scale(1); filter: blur(0); }
     @keyframes asterioGentleFloat {
       0%, 100% { transform: translateY(0px); }
       50% { transform: translateY(-9px); }
     }
-    .story-visual img, .trade-in-phone {
-      animation: asterioGentleFloat 5.5s ease-in-out infinite;
-    }
-
-    /* 5. Kartu Produk & Hover Empuk */
+    .story-visual img, .trade-in-phone { animation: asterioGentleFloat 5.5s ease-in-out infinite; }
     .catalog-card, .product-card, .channel-card, .related-card, .review-card {
       transition: transform 0.55s cubic-bezier(0.16, 1, 0.3, 1),
                   box-shadow 0.55s cubic-bezier(0.16, 1, 0.3, 1) !important;
@@ -1578,74 +2167,34 @@ document.addEventListener("DOMContentLoaded", () => {
     .related-card:hover .related-image img {
       transform: scale(1.06) translateY(-6px);
     }
-
-    /* 6. Tombol Modern dengan Efek Liquid Sheen & Tactile Press */
     .btn-primary, .btn-outline, .detail-buy, .detail-cart, .asterio-btn-orange {
-      position: relative;
-      overflow: hidden;
+      position: relative; overflow: hidden;
       transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1),
-                  background 0.35s ease,
-                  border-color 0.35s ease,
-                  box-shadow 0.35s ease !important;
+                  background 0.35s ease, border-color 0.35s ease, box-shadow 0.35s ease !important;
     }
     .btn-primary::after, .detail-buy::after, .asterio-btn-orange::after {
-      content: "";
-      position: absolute;
-      top: 0; left: -130%;
-      width: 65%; height: 100%;
+      content: ""; position: absolute; top: 0; left: -130%; width: 65%; height: 100%;
       background: linear-gradient(120deg, transparent, rgba(255,255,255,0.38), transparent);
-      transform: skewX(-22deg);
-      transition: left 0.9s cubic-bezier(0.16, 1, 0.3, 1);
-      pointer-events: none;
+      transform: skewX(-22deg); transition: left 0.9s cubic-bezier(0.16, 1, 0.3, 1); pointer-events: none;
     }
-    .btn-primary:hover::after, .detail-buy:hover::after, .asterio-btn-orange:hover::after {
-      left: 150%;
-    }
-    .btn-primary:hover, .detail-buy:hover, .asterio-btn-orange:hover {
-      box-shadow: 0 10px 24px rgba(242, 133, 46, 0.28);
-    }
+    .btn-primary:hover::after, .detail-buy:hover::after, .asterio-btn-orange:hover::after { left: 150%; }
+    .btn-primary:hover, .detail-buy:hover, .asterio-btn-orange:hover { box-shadow: 0 10px 24px rgba(242, 133, 46, 0.28); }
     .btn-primary:active, .btn-outline:active, .detail-buy:active, .detail-cart:active, .asterio-btn-orange:active {
       transform: scale(0.96) !important;
     }
-
-    /* 7. Animasi Modal & Drawer Keranjang yang Lebih Pelan & Empuk */
-    @keyframes asterioFadeBackdrop {
-      from { opacity: 0; }
-      to { opacity: 1; }
-    }
-    @keyframes asterioModalSpring {
-      from { opacity: 0; transform: scale(0.94) translateY(22px); }
-      to { opacity: 1; transform: scale(1) translateY(0); }
-    }
-    @keyframes asterioDrawerGlide {
-      from { transform: translateX(100%); opacity: 0.7; }
-      to { transform: translateX(0); opacity: 1; }
-    }
-    .asterio-overlay.active {
-      animation: asterioFadeBackdrop 0.38s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-    }
-    .asterio-overlay.active .asterio-modal {
-      animation: asterioModalSpring 0.48s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-    }
-    .asterio-overlay.active .asterio-drawer {
-      animation: asterioDrawerGlide 0.48s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-    }
-
-    /* 8. Crossfade Halus saat Ganti Foto Produk */
+    @keyframes asterioFadeBackdrop { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes asterioModalSpring { from { opacity: 0; transform: scale(0.94) translateY(22px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+    @keyframes asterioDrawerGlide { from { transform: translateX(100%); opacity: 0.7; } to { transform: translateX(0); opacity: 1; } }
+    .asterio-overlay.active { animation: asterioFadeBackdrop 0.38s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+    .asterio-overlay.active .asterio-modal { animation: asterioModalSpring 0.48s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+    .asterio-overlay.active .asterio-drawer { animation: asterioDrawerGlide 0.48s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
     #detailImage {
-      transition: opacity 0.38s cubic-bezier(0.16, 1, 0.3, 1),
-                  transform 0.55s cubic-bezier(0.16, 1, 0.3, 1),
-                  filter 0.38s ease;
+      transition: opacity 0.38s cubic-bezier(0.16, 1, 0.3, 1), transform 0.55s cubic-bezier(0.16, 1, 0.3, 1), filter 0.38s ease;
     }
-    #detailImage.img-switching {
-      opacity: 0.18;
-      transform: scale(0.96);
-      filter: blur(4px);
-    }
+    #detailImage.img-switching { opacity: 0.18; transform: scale(0.96); filter: blur(4px); }
   `;
   document.head.appendChild(animStyle);
 
-  // Pasang Scroll Progress Bar di puncak layar
   const progressBar = document.createElement("div");
   progressBar.className = "asterio-scroll-progress";
   document.body.appendChild(progressBar);
@@ -1656,15 +2205,11 @@ document.addEventListener("DOMContentLoaded", () => {
     const docHeight = document.documentElement.scrollHeight - window.innerHeight;
     const pct = docHeight > 0 ? Math.min(100, (scrollTop / docHeight) * 100) : 0;
     progressBar.style.width = `${pct}%`;
-
-    if (siteHeader) {
-      siteHeader.classList.toggle("scrolled", scrollTop > 20);
-    }
+    if (siteHeader) siteHeader.classList.toggle("scrolled", scrollTop > 20);
   }, { passive: true });
 
-  // Terapkan Cinematic Scroll Reveal dengan jeda berurutan lebih santai (120ms)
   const revealTargets = document.querySelectorAll(
-    ".hero, .page-hero, .benefit, .product-card, .catalog-card, .trade-in, .story-content, .story-visual, .stat-item, .channel-card, .contact-form-card, .faq-section, .detail-gallery, .detail-product-info, .review-card, .related-card"
+    ".hero, .page-hero, .benefit, .product-card, .catalog-card, .trade-in, .story-content, .story-visual, .stat-item, .channel-card, .contact-form-card, .faq-section, .detail-gallery, .detail-product-info, .review-card, .related-card, .team-members-section"
   );
 
   revealTargets.forEach((el, idx) => {
@@ -1685,7 +2230,208 @@ document.addEventListener("DOMContentLoaded", () => {
   );
   revealTargets.forEach((el) => revealObserver.observe(el));
 
-  // Efek 3D Tilt Halus pada Kartu Katalog & Produk saat kursor bergerak
+  // ANIMASI INTERAKTIF ANGGOTA TIM DI ABOUT.HTML
+  const teamSection = document.querySelector("[data-team-members]");
+  if (teamSection) {
+    const teamStage = teamSection.querySelector("[data-team-stage]");
+    const teamCopy = teamSection.querySelector(".team-copy");
+    const teamIntro = teamSection.querySelector("[data-team-intro]");
+    const teamProfile = teamSection.querySelector("[data-team-profile]");
+    const teamName = teamSection.querySelector("[data-team-name]");
+    const teamNim = teamSection.querySelector("[data-team-nim]");
+    const teamRole = teamSection.querySelector("[data-team-role]");
+    const teamContribution = teamSection.querySelector("[data-team-contribution]");
+    const teamPhotos = [...teamSection.querySelectorAll("[data-team-photo]")];
+    const teamNameButtons = [...teamSection.querySelectorAll("[data-team-select]")];
+    const teamMembers = {
+      bagas: { name: "Bagas Aji Amrullah", nim: "2607421013", role: "Front-End Developer", contribution: "Coding halaman dan interaksi website." },
+      haidar: { name: "Haidar Daffa Putrana Baban", nim: "2607421049", role: "UI/UX Designer", contribution: "Merancang desain antarmuka di Figma." },
+      fahmy: { name: "Muhammad Fahmy Akmal", nim: "2607421053", role: "Front-End Developer", contribution: "Mengembangkan katalog dan detail produk." },
+      reviera: { name: "Reviera Isnain Hudzaif", nim: "2607421047", role: "QA/QC Tester", contribution: "Menguji fungsi website dan tampilannya di berbagai ukuran layar." },
+      syifa: { name: "Syifa Azzahra", nim: "2607421055", role: "Asset & Content Curator + Dokumentasi", contribution: "Mengkurasi aset dan konten, serta menyusun PPT dan laporan." }
+    };
+    const orbitLanes = [-0.74, -0.37, 0, 0.37, 0.74];
+    const photoOrbit = teamPhotos.map((photo) => ({
+      photo, phase: 0, speed: 0, lane: 0, radiusScale: 1, bobPhase: 0, bobAmplitude: 0, x: null, y: null, z: 0, scale: 1, rotation: 0
+    }));
+    const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let selectedTeamMember = null;
+    let hoveredTeamMember = null;
+    let hoverCooldownUntil = 0;
+    let renderedTeamContent = null;
+    let orbitStartedAt = performance.now();
+    let lastOrbitFrameAt = orbitStartedAt;
+
+    function resetTeamOrbit() {
+      const lanes = [...orbitLanes];
+      for (let index = lanes.length - 1; index > 0; index -= 1) {
+        const randomIndex = Math.floor(Math.random() * (index + 1));
+        [lanes[index], lanes[randomIndex]] = [lanes[randomIndex], lanes[index]];
+      }
+      photoOrbit.forEach((state, index) => {
+        state.phase = Math.random() * Math.PI * 2;
+        state.speed = 0.52 + Math.random() * 0.36;
+        state.lane = lanes[index];
+        state.radiusScale = 0.92 + Math.random() * 0.16;
+        state.bobPhase = Math.random() * Math.PI * 2;
+        state.bobAmplitude = 8 + Math.random() * 13;
+      });
+      orbitStartedAt = performance.now();
+      lastOrbitFrameAt = orbitStartedAt;
+    }
+
+    function updateTeamPhotos(timestamp) {
+      const stageWidth = teamStage.clientWidth;
+      const stageHeight = teamStage.clientHeight;
+      const photoWidth = teamPhotos[0].offsetWidth;
+      const radiusX = Math.max(0, Math.min(stageWidth * 0.34, (stageWidth - photoWidth) / 2 - 12));
+      const radiusY = stageHeight * 0.32;
+      const depthRange = Math.min(145, stageHeight * 0.25);
+      const elapsed = prefersReducedMotion ? 0 : (timestamp - orbitStartedAt) / 1000;
+      const delta = Math.min(Math.max((timestamp - lastOrbitFrameAt) / 1000, 0), 0.05);
+      const positionEasing = prefersReducedMotion ? 1 : 1 - Math.exp(-delta * 4);
+      const depthEasing = prefersReducedMotion ? 1 : 1 - Math.exp(-delta * 2.6);
+      const focusedMember = hoveredTeamMember || selectedTeamMember;
+
+      photoOrbit.forEach((state) => {
+        const laneProgress = (state.lane + 0.74) / 1.48;
+        const angle = state.phase + elapsed * state.speed;
+        const depthRatio = Math.sin(angle);
+        const targetZ = depthRatio * depthRange;
+        const radius = radiusX * (0.42 + laneProgress * 0.58) * state.radiusScale;
+        let targetX = Math.cos(angle) * radius;
+        let targetY = state.lane * radiusY + Math.sin(angle * 1.35 + state.bobPhase) * state.bobAmplitude;
+        let targetScale = 0.84 + ((depthRatio + 1) / 2) * 0.2;
+        let targetRotation = Math.sin(angle * 0.7 + state.bobPhase) * 7;
+        let targetDepth = targetZ;
+        const isFocused = state.photo.dataset.teamPhoto === focusedMember;
+
+        if (isFocused) {
+          targetX = 0; targetY = 0; targetDepth = depthRange * 0.72; targetScale = 1.08; targetRotation = 0;
+        }
+
+        if (state.x === null) {
+          state.x = targetX; state.y = targetY; state.z = targetDepth; state.scale = targetScale; state.rotation = targetRotation;
+        } else {
+          state.x += (targetX - state.x) * positionEasing;
+          state.y += (targetY - state.y) * positionEasing;
+          state.z += (targetDepth - state.z) * depthEasing;
+          state.scale += (targetScale - state.scale) * depthEasing;
+          state.rotation += (targetRotation - state.rotation) * positionEasing;
+        }
+
+        const depthOpacity = 0.62 + ((state.z / depthRange + 1) / 2) * 0.38;
+        state.photo.style.left = `calc(50% + ${state.x.toFixed(2)}px)`;
+        state.photo.style.top = `calc(50% + ${state.y.toFixed(2)}px)`;
+        state.photo.style.transform = `translate3d(-50%, -50%, ${state.z.toFixed(2)}px) rotateZ(${state.rotation.toFixed(2)}deg) scale(${state.scale.toFixed(3)})`;
+        state.photo.style.zIndex = isFocused ? "500" : String(Math.round(100 + state.z));
+        state.photo.style.opacity = isFocused ? "1" : (focusedMember ? "0.24" : depthOpacity.toFixed(2));
+      });
+      lastOrbitFrameAt = timestamp;
+    }
+
+    function animateTeamPhotos(timestamp) {
+      updateTeamPhotos(timestamp);
+      if (!prefersReducedMotion) window.requestAnimationFrame(animateTeamPhotos);
+    }
+
+    function renderTeamMembers() {
+      const focusedMember = hoveredTeamMember || selectedTeamMember;
+      const nextTeamContent = selectedTeamMember || null;
+      teamStage.classList.toggle("has-focus", Boolean(focusedMember));
+      teamPhotos.forEach((photo) => {
+        const isFocused = photo.dataset.teamPhoto === focusedMember;
+        photo.classList.toggle("is-focused", isFocused);
+        photo.classList.toggle("is-dimmed", Boolean(focusedMember) && !isFocused);
+      });
+      teamNameButtons.forEach((button) => {
+        button.setAttribute("aria-pressed", String(button.dataset.teamSelect === selectedTeamMember));
+      });
+      if (selectedTeamMember) {
+        const member = teamMembers[selectedTeamMember];
+        teamName.textContent = member.name;
+        teamNim.textContent = member.nim;
+        teamRole.textContent = member.role;
+        teamContribution.textContent = member.contribution;
+        teamIntro.hidden = true;
+        teamProfile.hidden = false;
+      } else {
+        teamIntro.hidden = false;
+        teamProfile.hidden = true;
+      }
+      if (renderedTeamContent !== nextTeamContent) {
+        teamCopy.classList.remove("is-content-changing");
+        void teamCopy.offsetWidth;
+        teamCopy.classList.add("is-content-changing");
+        renderedTeamContent = nextTeamContent;
+      }
+      if (prefersReducedMotion) updateTeamPhotos(performance.now());
+    }
+
+    function selectTeamMember(memberId) {
+      if (!teamMembers[memberId]) return;
+      selectedTeamMember = memberId;
+      hoveredTeamMember = null;
+      renderTeamMembers();
+    }
+
+    function resetTeamSelection() {
+      selectedTeamMember = null;
+      hoveredTeamMember = null;
+      hoverCooldownUntil = performance.now() + 2000;
+      resetTeamOrbit();
+      renderTeamMembers();
+    }
+
+    teamPhotos.forEach((photo) => {
+      const memberId = photo.dataset.teamPhoto;
+      photo.addEventListener("focus", () => {
+        if (!selectedTeamMember && performance.now() >= hoverCooldownUntil) {
+          hoveredTeamMember = memberId;
+          renderTeamMembers();
+        }
+      });
+      photo.addEventListener("click", () => {
+        if (selectedTeamMember === memberId) resetTeamSelection();
+        else selectTeamMember(memberId);
+      });
+    });
+
+    teamStage.addEventListener("pointermove", (event) => {
+      if ((event.pointerType === "mouse" || event.pointerType === "pen") && !selectedTeamMember && !hoveredTeamMember && performance.now() >= hoverCooldownUntil) {
+        const photo = event.target.closest("[data-team-photo]");
+        if (photo) {
+          hoveredTeamMember = photo.dataset.teamPhoto;
+          renderTeamMembers();
+        }
+      }
+    });
+    teamStage.addEventListener("pointerleave", (event) => {
+      if (event.pointerType === "mouse" || event.pointerType === "pen") {
+        hoveredTeamMember = null;
+        renderTeamMembers();
+      }
+    });
+    teamStage.addEventListener("focusout", (event) => {
+      if (!teamStage.contains(event.relatedTarget)) {
+        hoveredTeamMember = null;
+        renderTeamMembers();
+      }
+    });
+    teamNameButtons.forEach((button) => {
+      button.addEventListener("click", () => selectTeamMember(button.dataset.teamSelect));
+    });
+    teamCopy.addEventListener("animationend", (event) => {
+      if (event.target === teamCopy) teamCopy.classList.remove("is-content-changing");
+    });
+    teamSection.querySelector("[data-team-return]").addEventListener("click", resetTeamSelection);
+
+    resetTeamOrbit();
+    renderTeamMembers();
+    if (!prefersReducedMotion) window.requestAnimationFrame(animateTeamPhotos);
+    else window.addEventListener("resize", () => updateTeamPhotos(performance.now()), { passive: true });
+  }
+
   document.querySelectorAll(".catalog-card, .product-card, .related-card").forEach((card) => {
     card.addEventListener("mousemove", (e) => {
       const rect = card.getBoundingClientRect();
@@ -1698,7 +2444,6 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
-  // Transisi foto lebih halus saat ganti warna/thumbnail di product-detail.html
   const detailImgNode = document.getElementById("detailImage");
   if (detailImgNode) {
     document.querySelectorAll(".color-dot, .detail-thumb").forEach((btn) => {
@@ -1709,7 +2454,6 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
-  // Counter Angka Eased (melambat halus menjelang angka akhir) di halaman About
   const statNumbers = document.querySelectorAll(".stat-item h3");
   if (statNumbers.length > 0) {
     const statObserver = new IntersectionObserver(
@@ -1724,14 +2468,11 @@ document.addEventListener("DOMContentLoaded", () => {
             const suffix = match[2] || "";
             const duration = 1600;
             const startTime = performance.now();
-
             function tick(now) {
               const elapsed = now - startTime;
               const progress = Math.min(elapsed / duration, 1);
-              // Ease-out expo agar pelan di akhir
               const eased = progress === 1 ? 1 : 1 - Math.pow(2, -10 * progress);
-              const current = Math.round(eased * targetVal);
-              el.textContent = `${current}${suffix}`;
+              el.textContent = `${Math.round(eased * targetVal)}${suffix}`;
               if (progress < 1) requestAnimationFrame(tick);
             }
             requestAnimationFrame(tick);
@@ -1743,8 +2484,10 @@ document.addEventListener("DOMContentLoaded", () => {
     );
     statNumbers.forEach((h3) => statObserver.observe(h3));
   }
-  // ============================================================
-// 12. CALL CENTER: LACAK PESANAN (DALAM PERJALANAN) & TRADE-IN
+});
+
+// ============================================================
+// 12. CALL CENTER: LACAK PESANAN & EASY TRADE-IN
 // ============================================================
 (function initAsterioCallCenter() {
   const fmtRupiah = (n) => "Rp " + Number(n || 0).toLocaleString("id-ID");
@@ -1830,9 +2573,7 @@ document.addEventListener("DOMContentLoaded", () => {
       }).catch(() => {});
     }
   }
-  
 
-  // Event delegation klik global: pasti terbaca saat tombol Lacak / Chip / Trade-In diklik
   document.addEventListener("click", (e) => {
     const faqBtn = e.target.closest(".faq-question");
     if (faqBtn) {
@@ -1937,7 +2678,6 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  // Render chip ID pesanan & update estimasi Trade-In saat halaman siap
   document.addEventListener("DOMContentLoaded", () => {
     const chipsBox = document.getElementById("userOrderChips");
     if (chipsBox) {
@@ -1962,59 +2702,61 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 })();
+
 // Submit Tiket Bantuan Call Center
-  document.addEventListener("submit", async (e) => {
-    if (e.target && e.target.id === "realContactForm") {
-      e.preventDefault();
-      const btnSend = document.getElementById("btnSendContact");
-      const successBox = document.getElementById("contactSuccessBox");
-      if (btnSend) {
-        btnSend.disabled = true;
-        btnSend.textContent = "Mengirim Tiket...";
-      }
-
-      const ticketId = "TKT-" + Date.now().toString().slice(-6);
-      const name = document.getElementById("contactName").value.trim();
-      const email = document.getElementById("contactEmail").value.trim();
-      const phone = document.getElementById("contactPhone").value.trim();
-      const subject = document.getElementById("contactSubject").value;
-      const message = document.getElementById("contactMsg").value.trim();
-
-      if (typeof db !== "undefined" && db) {
-        try {
-          await db.collection("tickets").doc(ticketId).set({
-            ticketId, name, email, phone, subject, message,
-            status: "Menunggu Balasan Admin",
-            createdAt: new Date().toLocaleString("id-ID")
-          });
-        } catch (err) {}
-      }
-
-      const waText = encodeURIComponent(
-        `Halo Tim ASTERIO,\nNo. Tiket: *${ticketId}*\nNama: ${name}\nTopik: ${subject}\nPesan: ${message}`
-      );
-
-      if (successBox) {
-        successBox.style.display = "block";
-        successBox.innerHTML = `
-          <div style="background:#e8f5e9; border:1px solid #c8e6c9; color:#1b5e20; padding:1.1rem; border-radius:16px; font-size:0.88rem; line-height:1.55;">
-            <strong>✔ Tiket Bantuan Terkirim!</strong><br>
-            Nomor Tiket: <strong style="color:#f2852e;">${ticketId}</strong><br>
-            <a href="https://wa.me/6283870555402?text=${waText}" target="_blank" rel="noopener"
-               style="display:inline-block; margin-top:0.65rem; background:#1b5e20; color:#fff; padding:0.5rem 1rem; border-radius:999px; text-decoration:none; font-weight:700; font-size:0.82rem;">
-              Lanjutkan ke WhatsApp CS &rarr;
-            </a>
-          </div>`;
-      }
-
-      document.getElementById("contactMsg").value = "";
-      if (btnSend) {
-        btnSend.disabled = false;
-        btnSend.textContent = "Kirim Tiket Bantuan";
-      }
+document.addEventListener("submit", async (e) => {
+  if (e.target && e.target.id === "realContactForm") {
+    e.preventDefault();
+    const btnSend = document.getElementById("btnSendContact");
+    const successBox = document.getElementById("contactSuccessBox");
+    if (btnSend) {
+      btnSend.disabled = true;
+      btnSend.textContent = "Mengirim Tiket...";
     }
-  });
-  // ============================================================
+
+    const ticketId = "TKT-" + Date.now().toString().slice(-6);
+    const name = document.getElementById("contactName").value.trim();
+    const email = document.getElementById("contactEmail").value.trim();
+    const phone = document.getElementById("contactPhone").value.trim();
+    const subject = document.getElementById("contactSubject").value;
+    const message = document.getElementById("contactMsg").value.trim();
+
+    if (typeof db !== "undefined" && db) {
+      try {
+        await db.collection("tickets").doc(ticketId).set({
+          ticketId, name, email, phone, subject, message,
+          status: "Menunggu Balasan Admin",
+          createdAt: new Date().toLocaleString("id-ID")
+        });
+      } catch (err) {}
+    }
+
+    const waText = encodeURIComponent(
+      `Halo Tim ASTERIO,\nNo. Tiket: *${ticketId}*\nNama: ${name}\nTopik: ${subject}\nPesan: ${message}`
+    );
+
+    if (successBox) {
+      successBox.style.display = "block";
+      successBox.innerHTML = `
+        <div style="background:#e8f5e9; border:1px solid #c8e6c9; color:#1b5e20; padding:1.1rem; border-radius:16px; font-size:0.88rem; line-height:1.55;">
+          <strong>✔ Tiket Bantuan Terkirim!</strong><br>
+          Nomor Tiket: <strong style="color:#f2852e;">${ticketId}</strong><br>
+          <a href="https://wa.me/6283870555402?text=${waText}" target="_blank" rel="noopener"
+             style="display:inline-block; margin-top:0.65rem; background:#1b5e20; color:#fff; padding:0.5rem 1rem; border-radius:999px; text-decoration:none; font-weight:700; font-size:0.82rem;">
+            Lanjutkan ke WhatsApp CS &rarr;
+          </a>
+        </div>`;
+    }
+
+    document.getElementById("contactMsg").value = "";
+    if (btnSend) {
+      btnSend.disabled = false;
+      btnSend.textContent = "Kirim Tiket Bantuan";
+    }
+  }
+});
+
+// ============================================================
 // 13. FITUR BANDINGKAN IPHONE (SIDE-BY-SIDE SPEC COMPARISON)
 // ============================================================
 (function initIphoneComparison() {
@@ -2055,6 +2797,15 @@ document.addEventListener("DOMContentLoaded", () => {
       material: "Brushed Grade 5 Titanium",
       port: "USB-C 10Gbps • ProRes External Recording"
     },
+    "iphone-18-pro": {
+      tagline: "Generasi masa depan dengan Apple Silicon A20 Pro.",
+      display: "6.3\" ProMotion XDR Under-Display Face ID",
+      chip: "Apple A20 Pro (2nm Next-Gen Neural Engine)",
+      camera: "Triple 48MP Variable-Aperture Pro System",
+      battery: "Hingga 31 Jam Pemutaran Video",
+      material: "Aerospace Titanium-Ceramic Unibody",
+      port: "USB-C Thunderbolt 5 • Qi2 Ultra"
+    },
     "iphone-16": {
       tagline: "Pilihan cerdas dengan fitur Apple Intelligence lengkap.",
       display: "6.1\" Super Retina XDR OLED (60Hz)",
@@ -2068,7 +2819,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
   let selectedCompareIds = ["iphone-17", "iphone-17-pro"];
 
-  // 1. Inject CSS Khusus Modal Perbandingan & Floating Button
   const cmpStyle = document.createElement("style");
   cmpStyle.textContent = `
     .asterio-compare-fab {
@@ -2091,84 +2841,36 @@ document.addEventListener("DOMContentLoaded", () => {
       z-index: 900;
       transition: transform 0.3s ease, background 0.3s ease;
     }
-    .asterio-compare-fab:hover {
-      background: #f2852e;
-      transform: translateY(-3px);
-    }
+    .asterio-compare-fab:hover { background: #f2852e; transform: translateY(-3px); }
     .asterio-compare-fab .cmp-count-pill {
-      background: #f2852e;
-      color: #fff;
-      font-size: 0.74rem;
-      padding: 0.15rem 0.5rem;
-      border-radius: 999px;
+      background: #f2852e; color: #fff; font-size: 0.74rem; padding: 0.15rem 0.5rem; border-radius: 999px;
     }
-    .asterio-compare-fab:hover .cmp-count-pill {
-      background: #111;
-    }
-    .asterio-compare-modal {
-      max-width: 920px !important;
-      width: 96% !important;
-      padding: 1.75rem !important;
-    }
-    .compare-grid-wrap {
-      overflow-x: auto;
-      margin-top: 0.5rem;
-    }
-    .compare-table {
-      width: 100%;
-      border-collapse: collapse;
-      min-width: 580px;
-      font-size: 0.85rem;
-    }
+    .asterio-compare-fab:hover .cmp-count-pill { background: #111; }
+    .asterio-compare-modal { max-width: 920px !important; width: 96% !important; padding: 1.75rem !important; }
+    .compare-grid-wrap { overflow-x: auto; margin-top: 0.5rem; }
+    .compare-table { width: 100%; border-collapse: collapse; min-width: 580px; font-size: 0.85rem; }
     .compare-table th, .compare-table td {
-      padding: 0.85rem 0.75rem;
-      text-align: center;
-      border-bottom: 1px solid #f2f2f7;
-      vertical-align: middle;
+      padding: 0.85rem 0.75rem; text-align: center; border-bottom: 1px solid #f2f2f7; vertical-align: middle;
     }
     .compare-table td:first-child {
-      text-align: left;
-      font-weight: 700;
-      color: #6e6e73;
-      width: 155px;
-      background: #fafafa;
-      border-radius: 10px 0 0 10px;
+      text-align: left; font-weight: 700; color: #6e6e73; width: 155px; background: #fafafa; border-radius: 10px 0 0 10px;
     }
     .compare-select {
-      width: 100%;
-      max-width: 200px;
-      padding: 0.55rem 0.75rem;
-      border-radius: 12px;
-      border: 1px solid #d2d2d7;
-      font-family: inherit;
-      font-weight: 700;
-      font-size: 0.88rem;
-      color: #111;
-      background: #f5f5f7;
-      cursor: pointer;
+      width: 100%; max-width: 200px; padding: 0.55rem 0.75rem; border-radius: 12px;
+      border: 1px solid #d2d2d7; font-family: inherit; font-weight: 700; font-size: 0.88rem;
+      color: #111; background: #f5f5f7; cursor: pointer;
     }
     .btn-card-compare {
-      width: 100%;
-      margin-top: 0.45rem;
-      padding: 0.55rem 0.85rem;
-      border-radius: 999px;
-      border: 1px solid #d2d2d7;
-      background: #fff;
-      color: #111;
-      font-size: 0.8rem;
-      font-weight: 700;
-      cursor: pointer;
-      transition: all 0.25s ease;
+      width: 100%; margin-top: 0.45rem; padding: 0.55rem 0.85rem; border-radius: 999px;
+      border: 1px solid #d2d2d7; background: #fff; color: #111; font-size: 0.8rem;
+      font-weight: 700; cursor: pointer; transition: all 0.25s ease;
     }
     .btn-card-compare:hover, .btn-card-compare.selected {
-      background: #fff7f0;
-      border-color: #f2852e;
-      color: #f2852e;
+      background: #fff7f0; border-color: #f2852e; color: #f2852e;
     }
   `;
   document.head.appendChild(cmpStyle);
 
-  // 2. Buat Floating Button & Modal Overlay
   const fabBtn = document.createElement("button");
   fabBtn.type = "button";
   fabBtn.className = "asterio-compare-fab";
@@ -2184,7 +2886,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const fmtRp = (n) => "Rp " + Number(n || 0).toLocaleString("id-ID");
 
-  // Helper mengambil data produk secara aman
   function getProductList() {
     return [
       {
@@ -2193,10 +2894,10 @@ document.addEventListener("DOMContentLoaded", () => {
         basePrice: 18999000,
         storages: ["256GB", "512GB"],
         colors: [
-          { label: "Midnight Black", hex: "#0f0f0f", img: "assets/iphone-17-figma-4.png" },
-          { label: "Soft Pink", hex: "#efb2c1", img: "assets/iphone-17-figma-1.png" },
-          { label: "Sage Green", hex: "#a8b99d", img: "assets/iphone-17-figma-0.png" },
-          { label: "Mist Blue", hex: "#d5d8e8", img: "assets/iphone-17-figma-2.png" }
+          { label: "Black", hex: "#242426", img: "assets/iphone-17-black.webp" },
+          { label: "Mist Blue", hex: "#b9c9e2", img: "assets/iphone-17-mist-blue.webp" },
+          { label: "Sage Green", hex: "#c5d0aa", img: "assets/iphone-17-sage.webp" },
+          { label: "White", hex: "#f4f4f2", img: "assets/iphone-17-white.webp" }
         ]
       },
       {
@@ -2205,10 +2906,7 @@ document.addEventListener("DOMContentLoaded", () => {
         basePrice: 16999000,
         storages: ["256GB", "512GB", "1TB"],
         colors: [
-          { label: "Space Black", hex: "#0f0f0f", img: "assets/iphone-air-figma-3.png" },
-          { label: "Light Gold", hex: "#efb2c1", img: "assets/iphone-air-figma-1.png" },
-          { label: "Cloud White", hex: "#a8b99d", img: "assets/iphone-air-figma-2.png" },
-          { label: "Sky Blue", hex: "#d5d8e8", img: "assets/iphone-air-figma-0.png" }
+          { label: "Sky Blue", hex: "#c5d9ec", img: "assets/iphone-air-figma-0.png" }
         ]
       },
       {
@@ -2217,10 +2915,7 @@ document.addEventListener("DOMContentLoaded", () => {
         basePrice: 45499000,
         storages: ["256GB", "512GB", "1TB", "2TB"],
         colors: [
-          { label: "Deep Obsidian", hex: "#0f0f0f", img: "assets/iphone-duo-figma-2.png" },
-          { label: "Rose Titanium", hex: "#efb2c1", img: "assets/iphone-duo-figma-1.png" },
-          { label: "Natural Titanium", hex: "#a8b99d", img: "assets/iphone-duo-figma-0.png" },
-          { label: "Pacific Titanium", hex: "#d5d8e8", img: "assets/iphone-duo-figma-3.png" }
+          { label: "Star White", hex: "#f4f3ef", img: "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/44/IPhone_Duo_Folded_Vector.svg/960px-IPhone_Duo_Folded_Vector.svg.png" }
         ]
       },
       {
@@ -2229,10 +2924,22 @@ document.addEventListener("DOMContentLoaded", () => {
         basePrice: 22999000,
         storages: ["256GB", "512GB", "1TB", "2TB"],
         colors: [
-          { label: "Graphite Black", hex: "#0f0f0f", img: "assets/iphone-17-pro-figma-3.png" },
-          { label: "Cosmic Orange", hex: "#d96b27", img: "assets/iphone-17-pro-figma-0.png" },
-          { label: "Silver Titanium", hex: "#e1e2e4", img: "assets/iphone-17-pro-figma-2.png" },
-          { label: "Deep Blue", hex: "#2c3e55", img: "assets/iphone-17-pro-figma-1.png" }
+          { label: "Cosmic Orange", hex: "#d96b27", img: "https://upload.wikimedia.org/wikipedia/commons/0/0b/IPhone_17_Pro.png" },
+          { label: "Deep Blue", hex: "#2c3e55", img: "https://pngimg.com/uploads/iphone17/iphone17_PNG15.png" },
+          { label: "Silver", hex: "#e1e2e4", img: "https://pngimg.com/uploads/iphone17/iphone17_PNG115536.png" }
+        ]
+      },
+      {
+        id: "iphone-18-pro",
+        name: "iPhone 18 Pro",
+        comingSoon: true,
+        basePrice: 0,
+        storages: ["Coming Soon"],
+        colors: [
+          { label: "Black", hex: "#171717", img: "assets/iphone-18-pro-black-front-back.png" },
+          { label: "Burgundy", hex: "#713d4d", img: "assets/iphone-18-pro-burgundy-front-back.png" },
+          { label: "Glacier", hex: "#b9c9dd", img: "assets/iphone-18-pro-glacier-front-back.png" },
+          { label: "Silver", hex: "#e7e7e7", img: "assets/iphone-18-pro-silver-front-back.png" }
         ]
       },
       {
@@ -2241,10 +2948,10 @@ document.addEventListener("DOMContentLoaded", () => {
         basePrice: 16999000,
         storages: ["128GB", "256GB", "512GB"],
         colors: [
-          { label: "Black", hex: "#0f0f0f", img: "assets/iphone-16-figma-4.png" },
-          { label: "Pink", hex: "#efb2c1", img: "assets/iphone-16-figma-2.png" },
-          { label: "Teal", hex: "#689f99", img: "assets/iphone-16-figma-1.png" },
-          { label: "Ultramarine", hex: "#5a74d6", img: "assets/iphone-16-figma-0.png" }
+          { label: "Black", hex: "#0f0f0f", img: "https://pngimg.com/uploads/iphone16/iphone16_PNG3.png" },
+          { label: "Pink", hex: "#efb2c1", img: "https://pngimg.com/uploads/iphone16/iphone16_PNG37.png" },
+          { label: "Teal", hex: "#689f99", img: "https://pngimg.com/uploads/iphone16/iphone16_PNG39.png" },
+          { label: "Ultramarine", hex: "#5a74d6", img: "https://pngimg.com/uploads/iphone16/iphone16_PNG5.png" }
         ]
       }
     ];
@@ -2331,7 +3038,7 @@ document.addEventListener("DOMContentLoaded", () => {
             </tr>
           </thead>
           <tbody>
-            ${buildRow("Harga Mulai", (p) => `<strong style="color:#f2852e; font-size:1rem;">${fmtRp(p.basePrice)}</strong>`)}
+            ${buildRow("Harga Mulai", (p) => p.comingSoon ? `<strong style="color:#6e6e73;">Coming Soon</strong>` : `<strong style="color:#f2852e; font-size:1rem;">${fmtRp(p.basePrice)}</strong>`)}
             ${buildRow("Pilihan Warna", (p) => `
               <div style="display:flex; justify-content:center; gap:6px; margin-bottom:4px;">
                 ${p.colors.map((c) => `<span title="${c.label}" style="width:14px; height:14px; border-radius:50%; background:${c.hex}; border:1px solid rgba(0,0,0,0.2); display:inline-block;"></span>`).join("")}
@@ -2347,7 +3054,7 @@ document.addEventListener("DOMContentLoaded", () => {
             ${buildRow("Konektivitas", (p) => compareSpecsDB[p.id].port)}
             ${buildRow("Aksi", (p) => `
               <a href="product-detail.html?id=${p.id}" class="asterio-btn-orange" style="display:inline-block; text-decoration:none; padding:0.55rem 1.1rem; font-size:0.82rem; margin-top:0;">
-                Pilih & Beli &rarr;
+                ${p.comingSoon ? "Lihat Preview" : "Pilih & Beli &rarr;"}
               </a>
             `)}
           </tbody>
@@ -2355,7 +3062,6 @@ document.addEventListener("DOMContentLoaded", () => {
       </div>
     `;
 
-    // Event ganti model di dropdown
     body.querySelectorAll(".compare-select").forEach((sel) => {
       sel.addEventListener("change", (e) => {
         const idx = parseInt(e.target.dataset.colIdx, 10);
@@ -2365,7 +3071,6 @@ document.addEventListener("DOMContentLoaded", () => {
       });
     });
 
-    // Event tambah kolom ke-3
     document.getElementById("btnAddCompareCol")?.addEventListener("click", () => {
       const unused = allProducts.find((p) => !selectedCompareIds.includes(p.id)) || allProducts[2];
       selectedCompareIds.push(unused.id);
@@ -2373,7 +3078,6 @@ document.addEventListener("DOMContentLoaded", () => {
       renderCompareModal();
     });
 
-    // Event hapus kolom ke-3
     body.querySelectorAll(".btn-remove-cmp-col").forEach((btn) => {
       btn.addEventListener("click", () => {
         const idx = parseInt(btn.dataset.colIdx, 10);
@@ -2388,7 +3092,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
   fabBtn.addEventListener("click", renderCompareModal);
 
-  // 3. Sisipkan tombol "+ Bandingkan" otomatis pada setiap kartu di catalog.html
   document.addEventListener("DOMContentLoaded", () => {
     document.querySelectorAll(".catalog-card").forEach((card) => {
       const link = card.querySelector("a[href*='id=']");
