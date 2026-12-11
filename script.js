@@ -438,7 +438,7 @@ function initializeAsterioMusic() {
       || !(event.target instanceof Element)
     ) return;
     const link = event.target.closest("a[href]");
-    if (!link || link.target === "_blank" || link.hasAttribute("download")) return;
+    if (!link || link.target === "_blank" || link.hasAttribute("download") || link.classList.contains("detail-buy")) return;
     const destination = new URL(link.href, window.location.href);
     const currentDirectory = window.location.pathname.slice(0, window.location.pathname.lastIndexOf("/") + 1);
     if (
